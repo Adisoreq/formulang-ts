@@ -9,6 +9,8 @@ export interface ArgumentTemplateOptions {
   readonly optional?: boolean;
   /** The template is applied to the rest of the arguments. */
   readonly multiple?: boolean;
+  /** The argument (with an element type: every element) may also be `null`, e.g. `Number, Null`. */
+  readonly nullable?: boolean;
 }
 
 /** Immutable {@link IArgumentTemplate}. Create templates with the static factories. */
@@ -20,13 +22,22 @@ export class ArgumentTemplate implements IArgumentTemplate {
     readonly anyType: boolean,
     readonly multiple: boolean,
     readonly optional: boolean,
+    readonly nullable: boolean,
   ) {
     Object.freeze(this);
   }
 
   /** An argument of the type, e.g. `ArgumentTemplate.of("a", Types.Number)`. */
   static of(name: string, type: IType, options: ArgumentTemplateOptions = {}): ArgumentTemplate {
-    return new ArgumentTemplate(name, type, undefined, false, options.multiple ?? false, options.optional ?? false);
+    return new ArgumentTemplate(
+      name,
+      type,
+      undefined,
+      false,
+      options.multiple ?? false,
+      options.optional ?? false,
+      options.nullable ?? false,
+    );
   }
 
   /** An Array whose every element has the base type, e.g. `Array<Number>`. */
@@ -35,11 +46,19 @@ export class ArgumentTemplate implements IArgumentTemplate {
     elementType: IType,
     options: Omit<ArgumentTemplateOptions, "multiple"> = {},
   ): ArgumentTemplate {
-    return new ArgumentTemplate(name, Types.Array, elementType, false, false, options.optional ?? false);
+    return new ArgumentTemplate(
+      name,
+      Types.Array,
+      elementType,
+      false,
+      false,
+      options.optional ?? false,
+      options.nullable ?? false,
+    );
   }
 
   /** An argument of any type, including an Error. */
-  static any(name: string, options: ArgumentTemplateOptions = {}): ArgumentTemplate {
+  static any(name: string, options: Omit<ArgumentTemplateOptions, "nullable"> = {}): ArgumentTemplate {
     return new ArgumentTemplate(
       name,
       Types.Undefined,
@@ -47,16 +66,18 @@ export class ArgumentTemplate implements IArgumentTemplate {
       true,
       options.multiple ?? false,
       options.optional ?? false,
+      false,
     );
   }
 
   /** `...name? <Type>` */
   toString(): string {
+    const orNull = this.nullable ? ` | ${TypeNames.Null}` : "";
     const type = this.anyType
       ? "Any"
       : this.elementType !== undefined
-        ? `Array<${this.elementType.base}>`
-        : (this.type.extended ?? this.type.base);
+        ? `Array<${this.elementType.base}${orNull}>`
+        : `${this.type.extended ?? this.type.base}${orNull}`;
     return `${this.multiple ? "..." : ""}${this.name}${this.optional ? "?" : ""} <${type}>`;
   }
 }
@@ -81,14 +102,18 @@ export function validateTemplates(templates: readonly IArgumentTemplate[]): IErr
 /** Whether a value matches an argument template (docs/implementation/argument_template.md). */
 export function matchesTemplate(value: IValue, template: IArgumentTemplate, environment: IEnvironment): boolean {
   if (template.anyType) return true;
+  const nullable = template.nullable === true;
   if (template.elementType !== undefined) {
     const base = template.elementType.base;
     return (
       value.type.base === TypeNames.Array &&
       Array.isArray(value.raw) &&
-      (value.raw as IValue[]).every((element) => element.type.base === base)
+      (value.raw as IValue[]).every(
+        (element) => element.type.base === base || (nullable && element.type.base === TypeNames.Null),
+      )
     );
   }
+  if (nullable && value.type.base === TypeNames.Null) return true;
   const valueType = value.type;
   const templateType = template.type;
   // Without an extended type the base types must match: every extended type derives from Object

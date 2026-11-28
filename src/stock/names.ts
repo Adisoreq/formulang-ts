@@ -5,13 +5,13 @@
  */
 
 /** Identifier of the implemented version of the Stock standard. */
-export const STOCK_IDENTIFIER = "stock-1.2";
+export const STOCK_IDENTIFIER = "stock-1.3";
 
 /** Earlier versions that this version is backward compatible with; they are in `STANDARDS` too. */
-export const STOCK_COMPATIBLE_IDENTIFIERS: readonly string[] = Object.freeze(["stock-1.0", "stock-1.1"]);
+export const STOCK_COMPATIBLE_IDENTIFIERS: readonly string[] = Object.freeze(["stock-1.0", "stock-1.1", "stock-1.2"]);
 
 /** Required version of the Core standard, in the `REQUIRE` format. */
-export const STOCK_REQUIRED_CORE = "core-1.2+";
+export const STOCK_REQUIRED_CORE = "core-1.3+";
 
 /** Names of the functions of the Stock standard. */
 export const StockFunctionNames = {
@@ -33,6 +33,7 @@ export const StockFunctionNames = {
   barsSince: "BARS_SINCE",
   valueWhen: "VALUE_WHEN",
   score: "SCORE",
+  signalScore: "SIGNAL_SCORE",
 } as const;
 
 /**

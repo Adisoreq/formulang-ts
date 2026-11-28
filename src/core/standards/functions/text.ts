@@ -86,6 +86,8 @@ export const textFunctions = (): FlFunction[] => [
   fn(
     "CONCAT",
     overload((a) => T(txt(a[0]) + txt(a[1])), textArg("text1"), textArg("text2")),
+    // core-1.3: two arrays; the elements are not copied deeply
+    overload((a) => A([...arr(a[0]), ...arr(a[1])]), arrayArg("array1"), arrayArg("array2")),
   ),
   fn(
     "TRIM",

@@ -32,6 +32,12 @@ export const textArg = (name: string, optional = false): ArgumentTemplate =>
   ArgumentTemplate.of(name, Types.Text, { optional });
 export const arrayArg = (name: string): ArgumentTemplate => ArgumentTemplate.of(name, Types.Array);
 export const numberArrayArg = (name: string): ArgumentTemplate => ArgumentTemplate.arrayOf(name, Types.Number);
+/** `Number, Null` (core-1.3, "Missing values"). */
+export const nullableNumberArg = (name: string): ArgumentTemplate =>
+  ArgumentTemplate.of(name, Types.Number, { nullable: true });
+/** `Array<Number>` whose elements may also be `null` (core-1.3, "Missing values"). */
+export const nullableNumberArrayArg = (name: string): ArgumentTemplate =>
+  ArgumentTemplate.arrayOf(name, Types.Number, { nullable: true });
 export const objectArg = (name: string): ArgumentTemplate => ArgumentTemplate.of(name, Types.Object);
 export const delegateArg = (name: string): ArgumentTemplate => ArgumentTemplate.of(name, Types.Delegate);
 export const anyArg = (name: string): ArgumentTemplate => ArgumentTemplate.any(name);
@@ -70,6 +76,13 @@ export const errorValue = (error: IError): IValue => Value.error(error);
 export const operationError = (message: string): IValue => Value.error(Errors.operationError(message));
 export const argumentError = (message: string): IValue => Value.error(Errors.argumentError(message));
 export const invalidIndexError = (message: string): IValue => Value.error(Errors.invalidIndexError(message));
+export const invalidKeyError = (message: string): IValue => Value.error(Errors.invalidKeyError(message));
+export const NULL = (): IValue => Value.null();
+
+/** Whether a value is `null` (core-1.3, "Missing values"). */
+export function isNull(value: IValue | undefined): boolean {
+  return value!.type.base === TypeNames.Null;
+}
 
 // Delegates
 

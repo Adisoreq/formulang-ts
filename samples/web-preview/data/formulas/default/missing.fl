@@ -1,0 +1,17 @@
+# Core 1.3: missing values (null) and the functions that return a copy.
+$ema = [null, null, 2, 3]               # an indicator during its warm-up
+$above = MAP([1, 2, 3, 4], (c, i) => c > $ema[i])
+$change = 5 - null                       # null: one missing value makes the result unknown
+
+$levels = APPEND([10, 20], 30)           # a new array; [10, 20] does not change
+$checks = PUT({ trend: true }, "volume", false)
+
+{
+  above: $above,                         # null > x is false, not an Error
+  change: $change,
+  low: MIN([1, null, 3]),                # null, not skipped
+  previous: GET($ema, -1, 0),            # a fallback instead of INVALID_INDEX_ERROR
+  levels: REMOVE(INSERT($levels, 0, 5), 3),
+  met: MAP(FILTER(ENTRIES($checks), (e) => e[1]), (e) => e[0]),
+  values: VALUES(MERGE($checks, { rsi: true }, { trend: false }))
+}

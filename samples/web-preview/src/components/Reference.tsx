@@ -156,8 +156,10 @@ function Markdown(props: { readonly text: string }) {
 
 const typeOf = (template: IArgumentTemplate): string => {
   if (template.anyType) return "Any";
-  if (template.elementType !== undefined) return `Array<${template.elementType.base}>`;
-  return template.type.extended ?? template.type.base;
+  // Core 1.3: a template that also accepts null ("Missing values")
+  const orNull = template.nullable === true ? " | Null" : "";
+  if (template.elementType !== undefined) return `Array<${template.elementType.base}${orNull}>`;
+  return `${template.type.extended ?? template.type.base}${orNull}`;
 };
 
 /** One overload: the name, the parameters (with their types, optional and repeated ones) and the parentheses. */

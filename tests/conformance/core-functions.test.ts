@@ -10,6 +10,15 @@ import {
   serialization_VariablesOfTheExecution,
 } from "./data/Core10.cases.js";
 
+/**
+ * Rows of the generated tables whose result changed with `core-1.3` ("Missing values"). The tables are generated
+ * from the tests of FormuLang.NET, which does not implement `core-1.3` yet; remove a row here when they are generated
+ * from a version that does.
+ */
+const core13Results: Readonly<Record<string, string>> = {
+  "MAX([])": "null",
+};
+
 // Examples and Errors sections of docs/standards/core/functions/*.md
 describe("Core functions", () => {
   it("defines every documented function and procedure", () => {
@@ -106,7 +115,7 @@ describe("Core functions", () => {
     expect(documented.filter((name) => !defined.has(name))).toEqual([]);
   });
 
-  it.each(examples)("%j → %s", (formula, expected) => expectResult(run(formula), expected));
+  it.each(examples)("%j → %s", (formula, expected) => expectResult(run(formula), core13Results[formula] ?? expected));
 });
 
 describe("Core 1.0 functions (since core-0.2)", () => {

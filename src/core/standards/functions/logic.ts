@@ -13,6 +13,7 @@ import {
   booleanArg,
   errorValue,
   fn,
+  nullableNumberArg,
   num,
   numberArg,
   overload,
@@ -27,10 +28,12 @@ const booleans = (name: string, operation: (a: boolean, b: boolean) => boolean):
     overload((a) => B(operation(bool(a[0]), bool(a[1]))), booleanArg("a"), booleanArg("b")),
   );
 
+/** core-1.3, "Missing values": a comparison with `null` on either side is `false` (the second overload). */
 const comparison = (name: string, operation: (a: number, b: number) => boolean): FlFunction =>
   fn(
     name,
     overload((a) => B(operation(num(a[0]), num(a[1]))), numberArg("a"), numberArg("b")),
+    overload(() => B(false), nullableNumberArg("a"), nullableNumberArg("b")),
   );
 
 export const logicFunctions = (): FlFunction[] => [

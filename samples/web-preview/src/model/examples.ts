@@ -32,8 +32,8 @@ const STOCK_CONSTANTS = [
 export const STANDARDS: readonly StandardDefinition[] = [
   {
     id: "core",
-    name: "Core 1.2",
-    identifier: "core-1.2",
+    name: "Core 1.3",
+    identifier: "core-1.3",
     contexts: [
       {
         kind: "default",
@@ -62,8 +62,8 @@ export const STANDARDS: readonly StandardDefinition[] = [
   },
   {
     id: "stock",
-    name: "Stock 1.2",
-    identifier: "stock-1.2",
+    name: "Stock 1.3",
+    identifier: "stock-1.3",
     contexts: [
       {
         kind: "stock",
@@ -194,6 +194,11 @@ const DEFAULT_EXAMPLES: Example[] = withFormulas<Example>("default", [
     id: "logic",
     name: "Short circuit",
     description: "Core 1.2: AND and OR stop at the first false or true, and take many arguments.",
+  },
+  {
+    id: "missing",
+    name: "Missing values",
+    description: "Core 1.3: comparisons and arithmetic with null, GET with a fallback, APPEND, PUT, ENTRIES and MERGE.",
   },
 ]);
 
@@ -610,6 +615,13 @@ export const STRATEGIES: StrategyConfig[] = withFormulas<StrategyConfig>("strate
     name: "Weekly trend",
     description: "Stock 1.2: daily crossings of the EMA in the direction of the weekly SMA (another timeframe).",
     confidence: 0.8,
+    lifetime: 3,
+  },
+  {
+    id: "signal-score",
+    name: "Buy and sell conditions",
+    description: "Stock 1.3: SIGNAL_SCORE of the buy and the sell conditions, weighted, without warm-up checks.",
+    confidence: 1,
     lifetime: 3,
   },
 ]);

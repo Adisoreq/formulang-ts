@@ -9,7 +9,25 @@
 
 All notable changes of **FormuLang-TS**. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the library uses [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.3.0] - 2026-11-28
+
+**Supported standards:** `core-1.3`, `stock-1.3` ([`Adisoreq/FormuLang@f4dfc3e`](https://github.com/Adisoreq/FormuLang/tree/f4dfc3e); backward compatible with `core-1.0` - `core-1.2` and `stock-1.0` - `stock-1.2`). Formulas whose result is a value in `1.2` give the same value; only formulas whose result was an Error can give a value now (also inside `IFERR` and `ISERR`). FormuLang.NET does not implement `1.3` yet, so the choices that the standard leaves open are listed in [Conformance](docs/conformance.md#implementation-choices) (I33 - I37) to be agreed with it.
+
+### Added
+- `core-1.3` missing values: `<`, `<=`, `>`, `>=` (`LES`, `LEQ`, `GRE`, `GEQ`) with `null` on either side are `false`; `+`, `-`, `*`, `/`, unary `-` (`ADD`, `SUB`, `MUL`, `DIV`, `NEG`) and `ABS` with `null` are `null` (`null / 0` too); a key of `null` (`null.close`, `GET(null, key)`) is `null`.
+- `core-1.3` `GET(array, index, fallback)` and `GET(object, key, fallback)`; the operator `array[index]` still gives `INVALID_INDEX_ERROR`.
+- `core-1.3` functions that return a copy and never change their arguments: `APPEND`, `INSERT`, `PUT` and `REMOVE` (of arrays and of objects), `VALUES`, `ENTRIES`, `FROM_ENTRIES`, `CONCAT(array1, array2)` and `MERGE` of more than two objects.
+- `stock-1.3` `SIGNAL_SCORE(buy, sell, weights?)`: `SCORE(buy) - SCORE(sell)` from `-1` to `1`, of Objects or Arrays, with one Object of weights for the keys of both sides (`createSignalScoreFunction`).
+- Argument templates that also accept `null` (`Number, Null` of the standard): `ArgumentTemplateOptions.nullable` for `ArgumentTemplate.of` and `ArgumentTemplate.arrayOf`, and the optional `IArgumentTemplate.nullable`; `toString()` gives `<Number | Null>` and `<Array<Number | Null>>`.
+- Web preview: the examples _Missing values_ (Default Context) and _Buy and sell conditions_ (Strategy Context, `SIGNAL_SCORE` without warm-up checks); the reference shows the functions of `1.3`.
+
+### Changed
+- `core-1.3`: `MIN`, `MAX`, `SUM` and `AVG` of an array with a `null` element are `null` (not skipped), also with a handler of `MIN` / `MAX` that returns `null`; `MIN([])` and `MAX([])` are `null` instead of an `OPERATION_ERROR`. `AVG([])` is still an `OPERATION_ERROR`.
+- `stock-1.3`: `SCORE` accepts `null` conditions, counted as conditions that are not met (`SCORE([true, null])` is `0.5`).
+- The version of the standards is `core-1.3` and `stock-1.3`; `STANDARDS` is `["core-1.0", "core-1.1", "core-1.2", "core-1.3"]` (and `"stock-1.0"` - `"stock-1.3"`). `registerStock` requires `core-1.3+`; `CoreStandard.compatibleIdentifiers` and `STOCK_COMPATIBLE_IDENTIFIERS` list the `1.2` versions too.
+- The conformance tests are synced with `Adisoreq/FormuLang@f4dfc3e` (`core13.json`, `stock13.json`).
+
+## [1.2.0] - 2026-11-27
 
 **Supported standards:** `core-1.2`, `stock-1.2` ([`Adisoreq/FormuLang@5325f1a`](https://github.com/Adisoreq/FormuLang/tree/5325f1a); backward compatible with `core-1.0`, `core-1.1`, `stock-1.0` and `stock-1.1`). FormuLang.NET does not implement `1.2` yet, so the choices that the standard leaves open are listed in [Conformance](docs/conformance.md#implementation-choices) (I25 - I31) to be agreed with it.
 

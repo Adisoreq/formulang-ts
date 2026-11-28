@@ -20,11 +20,11 @@ import {
   createLoadCandlesFunction,
   createWindowFunction,
 } from "./functions.js";
-import { createScoreFunction, createSeriesFunctions } from "./series.js";
+import { createScoreFunction, createSeriesFunctions, createSignalScoreFunction } from "./series.js";
 import { STOCK_COMPATIBLE_IDENTIFIERS, STOCK_IDENTIFIER, STOCK_REQUIRED_CORE, StockFunctionNames } from "./names.js";
 import { FormulaRegistry } from "./registry.js";
 
-/** The Stock standard, `stock-1.2` (docs/standards/stock/README.md). Every instance has its own formula registry. */
+/** The Stock standard, `stock-1.3` (docs/standards/stock/README.md). Every instance has its own formula registry. */
 export class StockStandard implements IStandard {
   /** Identifier of the implemented version. */
   static readonly identifier = STOCK_IDENTIFIER;
@@ -35,7 +35,7 @@ export class StockStandard implements IStandard {
 
   readonly id = "stock";
   readonly name = "Stock";
-  readonly version: IStandardVersion = new StandardVersion(1, 2);
+  readonly version: IStandardVersion = new StandardVersion(1, 3);
   readonly extendedTypes: readonly string[] = Object.freeze([CANDLE_TYPE]);
   readonly extendedTypeTree: IAbstractTree<string>;
   readonly namedFunctions: readonly IFunction[];
@@ -58,12 +58,13 @@ export class StockStandard implements IStandard {
       createWindowFunction(),
       ...createSeriesFunctions(),
       createScoreFunction(),
+      createSignalScoreFunction(),
     ]);
   }
 
-  /** Whether the environment supports the required version of the Core standard (`core-1.2+`). */
+  /** Whether the environment supports the required version of the Core standard (`core-1.3+`). */
   static isCoreSupported(environment: IEnvironment): boolean {
-    return environment.standards.some((standard) => satisfies(standard, "core", ["1", "2+"]));
+    return environment.standards.some((standard) => satisfies(standard, "core", ["1", "3+"]));
   }
 
   /**
@@ -80,11 +81,11 @@ export class StockStandard implements IStandard {
 }
 
 /**
- * Adds the Stock standard to an environment: `stock-1.0`, `stock-1.1` and `stock-1.2` in `STANDARDS`, the type
+ * Adds the Stock standard to an environment: `stock-1.0` - `stock-1.3` in `STANDARDS`, the type
  * `Stock.Candle`, the functions of the standard, the formula registry, and the check of the `stock` key of the
  * metadata.
  *
- * @throws {Error} if the environment does not support `core-1.2+`, or the standard is already registered.
+ * @throws {Error} if the environment does not support `core-1.3+`, or the standard is already registered.
  */
 export function registerStock(environment: Environment, registry?: FormulaRegistry): StockStandard {
   if (!StockStandard.isCoreSupported(environment)) {

@@ -11,7 +11,7 @@ import type { IContext } from "../../../abstractions/structures.js";
 import { ArgumentTemplate } from "../../functions/argument-template.js";
 import type { FlFunction } from "../../functions/function.js";
 import { FlObject } from "../../primitives/object.js";
-import { TypeNames } from "../../primitives/types.js";
+import { TypeNames, Types } from "../../primitives/types.js";
 import { Value } from "../../primitives/value.js";
 import {
   B,
@@ -164,5 +164,12 @@ export const core11Functions = (): FlFunction[] => [
   fn(
     "MERGE",
     overload((a) => merge(obj(a[0]), obj(a[1])), objectArg("object1"), objectArg("object2")),
+    // core-1.3: more than two objects, merged from the left
+    overload(
+      (a) => a.slice(1).reduce((merged, next) => merge(obj(merged), obj(next)), a[0]!),
+      objectArg("object1"),
+      objectArg("object2"),
+      ArgumentTemplate.of("objects", Types.Object, { multiple: true }),
+    ),
   ),
 ];

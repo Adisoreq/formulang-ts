@@ -27,7 +27,10 @@ import {
   fn,
   invalidIndexError,
   isError,
+  isNull,
   isWhole,
+  NULL,
+  nullableNumberArrayArg,
   num,
   numberArg,
   numberArrayArg,
@@ -48,6 +51,13 @@ const MAX_ARRAY_LENGTH = 2147483591;
 function get(array: readonly IValue[], index: number, context: IContext): IValue {
   const resolved = resolveIndex(index, array.length, context);
   return typeof resolved === "number" ? array[resolved]! : resolved;
+}
+
+/** `GET(array, index, fallback)` (core-1.3): `fallback` for an index without an element, an Error for one that is not whole. */
+function getOr(array: readonly IValue[], index: number, fallback: IValue, context: IContext): IValue {
+  const zeroBased = index - arrayIndexing(context);
+  if (!isWhole(zeroBased)) return resolveIndex(index, array.length, context) as IValue;
+  return zeroBased >= 0 && zeroBased < array.length ? array[zeroBased]! : fallback;
 }
 
 function getKey(object: ReturnType<typeof obj>, key: string): IValue {
@@ -182,33 +192,41 @@ function sortBy(elements: readonly IValue[], handler: IFunction, context: IConte
   return A(order.map((i) => elements[i]!));
 }
 
-/** `MAX` and `MIN`: of two numbers, of numbers, of an `Array<Number>`, or of an array by a handler. */
+/**
+ * `MAX` and `MIN`: of two numbers, of numbers, of an `Array<Number>`, or of an array by a handler. Since core-1.3 an
+ * empty array, a `null` element or a `null` result of the handler gives `null` ("Missing values").
+ */
 function extreme(name: string, better: (x: number, y: number) => boolean): FlFunction {
   const pick = (numbers: readonly number[]): number => numbers.reduce((x, y) => (better(x, y) ? x : y));
   return fn(
     name,
     overload((a) => N(pick([num(a[0]), num(a[1])])), numberArg("a"), numberArg("b")),
     overload((a) => N(pick(a.map(num))), ArgumentTemplate.of("numbers", Types.Number, { multiple: true })),
-    overload(
-      (a) => (arr(a[0]).length === 0 ? operationError("The array is empty.") : N(pick(arr(a[0]).map(num)))),
-      numberArrayArg("numbers"),
-    ),
+    overload((a) => {
+      const elements = arr(a[0]);
+      return elements.length === 0 || elements.some(isNull) ? NULL() : N(pick(elements.map(num)));
+    }, nullableNumberArrayArg("numbers")),
     overload(
       (a, c) => {
         const elements = arr(a[0]);
         const handler = del(a[1]);
         const error = checkHandler(handler, name);
         if (error !== undefined) return error;
-        if (elements.length === 0) return operationError("The array is empty.");
         const numbers: number[] = [];
+        // Every element is computed, so an Error or a wrong result after a null result is still reported
+        let missing = false;
         for (const element of elements) {
           const result = call(handler, c, element);
           if (isError(result)) return result;
+          if (isNull(result)) {
+            missing = true;
+            continue;
+          }
           if (typeof result.raw !== "number")
             return operationError(`The handler passed to "${name}" must return a Number.`);
           numbers.push(result.raw);
         }
-        return N(pick(numbers));
+        return missing || numbers.length === 0 ? NULL() : N(pick(numbers));
       },
       arrayArg("elements"),
       delegateArg("handler"),
@@ -231,10 +249,24 @@ export const collectionFunctions = (): FlFunction[] => [
     "GET",
     overload((a, c) => get(arr(a[0]), num(a[1]), c), arrayArg("array"), numberArg("index")),
     overload((a) => getKey(obj(a[0]), txt(a[1])), objectArg("object"), textArg("key")),
+    // core-1.3: a key of null is null, and a fallback for a missing index or key
+    overload(NULL, ArgumentTemplate.of("object", Types.Null), textArg("key")),
+    overload(
+      (a, c) => getOr(arr(a[0]), num(a[1]), a[2]!, c),
+      arrayArg("array"),
+      numberArg("index"),
+      anyArg("fallback"),
+    ),
+    overload(
+      (a) => (obj(a[0]).hasKey(txt(a[1])) ? getKey(obj(a[0]), txt(a[1])) : a[2]!),
+      objectArg("object"),
+      textArg("key"),
+      anyArg("fallback"),
+    ),
   ),
   fn(
     "SUM",
-    overload((a) => N(sum(arr(a[0]))), numberArrayArg("array")),
+    overload((a) => (arr(a[0]).some(isNull) ? NULL() : N(sum(arr(a[0])))), nullableNumberArrayArg("array")),
   ),
   fn(
     "PROD",
@@ -242,10 +274,11 @@ export const collectionFunctions = (): FlFunction[] => [
   ),
   fn(
     "AVG",
-    overload(
-      (a) => (arr(a[0]).length === 0 ? operationError("The array is empty.") : N(sum(arr(a[0])) / arr(a[0]).length)),
-      numberArrayArg("array"),
-    ),
+    overload((a) => {
+      const elements = arr(a[0]);
+      if (elements.length === 0) return operationError("The array is empty.");
+      return elements.some(isNull) ? NULL() : N(sum(elements) / elements.length);
+    }, nullableNumberArrayArg("array")),
   ),
   fn(
     "LEN",

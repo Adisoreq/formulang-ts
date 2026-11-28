@@ -12,7 +12,16 @@
 import type { IObject, IValue } from "../abstractions/primitives.js";
 import { FunctionType } from "../abstractions/primitives.js";
 import type { IContext } from "../abstractions/structures.js";
-import { ArgumentTemplate, Errors, FlFunction, FunctionOverload, TypeNames, Types, Value } from "../core/index.js";
+import {
+  ArgumentTemplate,
+  Errors,
+  FlFunction,
+  FlObject,
+  FunctionOverload,
+  TypeNames,
+  Types,
+  Value,
+} from "../core/index.js";
 import { currentPosition } from "./functions.js";
 import { StockFunctionNames } from "./names.js";
 
@@ -222,14 +231,21 @@ function valueWhen(
 
 // SCORE (strategy function; it does not need a Stock Context)
 
-/** The values of an Object of conditions, or the Error of a value that is not a Boolean. */
-function conditionsOf(conditions: IObject): Map<string, boolean> | IValue {
+/**
+ * The values of an Object of conditions, or the Error of a value that is neither a Boolean nor `null`. Since
+ * `stock-1.3` a `null` condition is a condition that is not met.
+ */
+function conditionsOf(conditions: IObject, name: string): Map<string, boolean> | IValue {
   const result = new Map<string, boolean>();
   for (const key of conditions.keys) {
     const value = conditions.getProperty(key)!.getValue();
     if (value.type.base === TypeNames.Error) return value;
+    if (value.type.base === TypeNames.Null) {
+      result.set(key, false);
+      continue;
+    }
     if (value.type.base !== TypeNames.Boolean) {
-      return argumentError(`The condition "${key}" of "${StockFunctionNames.score}" is not a Boolean.`);
+      return argumentError(`The condition "${key}" of "${name}" is not a Boolean.`);
     }
     result.set(key, value.raw as boolean);
   }
@@ -238,9 +254,12 @@ function conditionsOf(conditions: IObject): Map<string, boolean> | IValue {
 
 const share = (met: number, total: number): IValue => Value.number(total === 0 ? 0 : met / total);
 
-function scoreObject(conditions: IObject, weights: IObject | undefined): IValue {
-  const name = StockFunctionNames.score;
-  const values = conditionsOf(conditions);
+function scoreObject(
+  conditions: IObject,
+  weights: IObject | undefined,
+  name: string = StockFunctionNames.score,
+): IValue {
+  const values = conditionsOf(conditions, name);
   if (!(values instanceof Map)) return values;
   const weightOf = new Map<string, number>();
   for (const key of weights?.keys ?? []) {
@@ -266,8 +285,11 @@ function scoreObject(conditions: IObject, weights: IObject | undefined): IValue 
   return share(met, total);
 }
 
-function scoreArray(conditions: readonly IValue[], weights: readonly IValue[] | undefined): IValue {
-  const name = StockFunctionNames.score;
+function scoreArray(
+  conditions: readonly IValue[],
+  weights: readonly IValue[] | undefined,
+  name: string = StockFunctionNames.score,
+): IValue {
   if (weights !== undefined && weights.length !== conditions.length) {
     return operationError(`The conditions and the weights of "${name}" have different lengths.`);
   }
@@ -285,7 +307,8 @@ function scoreArray(conditions: readonly IValue[], weights: readonly IValue[] | 
 /** `SCORE(conditions, weights?)`: docs/standards/stock/functions/SCORE.md */
 export function createScoreFunction(): FlFunction {
   const objectArg = (name: string): ArgumentTemplate => ArgumentTemplate.of(name, Types.Object);
-  const booleans = ArgumentTemplate.arrayOf("conditions", Types.Boolean);
+  // stock-1.3: the elements may also be null
+  const booleans = ArgumentTemplate.arrayOf("conditions", Types.Boolean, { nullable: true });
   return seriesFunction(
     StockFunctionNames.score,
     new FunctionOverload([objectArg("conditions")], (a) => scoreObject(a[0]!.raw as IObject, undefined)),
@@ -295,6 +318,63 @@ export function createScoreFunction(): FlFunction {
     ),
     new FunctionOverload([booleans, ArgumentTemplate.arrayOf("weights", Types.Number)], (a) =>
       scoreArray(elements(a[0]), elements(a[1])),
+    ),
+  );
+}
+
+/** The weights of the keys of `weights` that are keys of `conditions`. */
+function weightsFor(conditions: IObject, weights: IObject): IObject {
+  return FlObject.from(
+    weights.keys.filter((key) => conditions.hasKey(key)).map((key) => [key, weights.getProperty(key)!.getValue()]),
+  );
+}
+
+/** A side of `SIGNAL_SCORE`: an Object or an `Array<Boolean>` whose elements may be `null`. */
+function sideScore(side: IValue, weights: IObject | undefined): IValue {
+  const name = StockFunctionNames.signalScore;
+  if (side.type.base === TypeNames.Array) return scoreArray(elements(side), undefined, name);
+  const conditions = side.raw as IObject;
+  return scoreObject(conditions, weights === undefined ? undefined : weightsFor(conditions, weights), name);
+}
+
+/**
+ * `SIGNAL_SCORE(buy, sell, weights?)`: docs/standards/stock/functions/SIGNAL_SCORE.md. `SCORE(buy) - SCORE(sell)`;
+ * one Object of weights gives the weights of the keys of both sides.
+ */
+function signalScore(buy: IValue, sell: IValue, weights: IObject | undefined): IValue {
+  if (weights !== undefined) {
+    const conditions = [buy.raw as IObject, sell.raw as IObject];
+    for (const key of weights.keys) {
+      if (!conditions.some((side) => side.hasKey(key))) {
+        return invalidKeyError(
+          `The weight "${key}" of "${StockFunctionNames.signalScore}" is not a key of the buy or the sell conditions.`,
+        );
+      }
+    }
+  }
+  const buyScore = sideScore(buy, weights);
+  if (buyScore.type.base === TypeNames.Error) return buyScore;
+  const sellScore = sideScore(sell, weights);
+  if (sellScore.type.base === TypeNames.Error) return sellScore;
+  return Value.number((buyScore.raw as number) - (sellScore.raw as number));
+}
+
+/** `SIGNAL_SCORE(buy, sell, weights?)` (stock-1.3; it does not need a Stock Context). */
+export function createSignalScoreFunction(): FlFunction {
+  const objectArg = (name: string): ArgumentTemplate => ArgumentTemplate.of(name, Types.Object);
+  const booleans = (name: string): ArgumentTemplate =>
+    ArgumentTemplate.arrayOf(name, Types.Boolean, { nullable: true });
+  // buy and sell: an Object or an Array, in any combination
+  const sides = [objectArg, booleans];
+  return seriesFunction(
+    StockFunctionNames.signalScore,
+    ...sides.flatMap((buy) =>
+      sides.map(
+        (sell) => new FunctionOverload([buy("buy"), sell("sell")], (a) => signalScore(a[0]!, a[1]!, undefined)),
+      ),
+    ),
+    new FunctionOverload([objectArg("buy"), objectArg("sell"), objectArg("weights")], (a) =>
+      signalScore(a[0]!, a[1]!, a[2]!.raw as IObject),
     ),
   );
 }

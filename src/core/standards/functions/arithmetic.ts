@@ -5,10 +5,23 @@
  */
 import type { IValue } from "../../../abstractions/primitives.js";
 import { ArgumentTemplate } from "../../functions/argument-template.js";
-import type { FlFunction } from "../../functions/function.js";
+import type { FlFunction, FunctionOverload } from "../../functions/function.js";
 import { Types } from "../../primitives/types.js";
 import { roundDecimal, roundDouble, roundHalfToEven, type RoundingMode } from "../../utils/number-format.js";
-import { N, fn, isWhole, num, numberArg, operationError, overload, textArg, txt, T } from "../helpers.js";
+import {
+  N,
+  NULL,
+  fn,
+  isWhole,
+  nullableNumberArg,
+  num,
+  numberArg,
+  operationError,
+  overload,
+  textArg,
+  txt,
+  T,
+} from "../helpers.js";
 
 function pow(base: number, exponent: number): IValue {
   if (base === 0 && exponent < 0) return operationError("0 cannot be raised to a negative power.");
@@ -52,10 +65,18 @@ function round(value: number, precision: number, mode: RoundingMode): IValue {
   return N(roundDouble(value, precision, mode));
 }
 
-const binary = (name: string, operation: (a: number, b: number) => IValue): FlFunction =>
+/**
+ * core-1.3, "Missing values": `ADD`, `SUB`, `MUL`, `DIV` with `null` on either side, `NEG` and `ABS` of `null` give
+ * `null`. The overload follows the one of numbers, so it matches only when an argument is `null`.
+ */
+const missingBinary = (): FunctionOverload => overload(NULL, nullableNumberArg("a"), nullableNumberArg("b"));
+const missingUnary = (): FunctionOverload => overload(NULL, ArgumentTemplate.of("num", Types.Null));
+
+const binary = (name: string, operation: (a: number, b: number) => IValue, missing = false): FlFunction =>
   fn(
     name,
     overload((a) => operation(num(a[0]), num(a[1])), numberArg("a"), numberArg("b")),
+    ...(missing ? [missingBinary()] : []),
   );
 
 const rounding = (name: string, mode: RoundingMode): FlFunction =>
@@ -74,10 +95,11 @@ export const arithmeticFunctions = (): FlFunction[] => [
     "ADD",
     overload((a) => N(num(a[0]) + num(a[1])), numberArg("a"), numberArg("b")),
     overload((a) => T(txt(a[0]) + txt(a[1])), textArg("text1"), textArg("text2")),
+    missingBinary(),
   ),
-  binary("SUB", (a, b) => N(a - b)),
-  binary("MUL", (a, b) => N(a * b)),
-  binary("DIV", (a, b) => (b === 0 ? operationError("Division by zero.") : N(a / b))),
+  binary("SUB", (a, b) => N(a - b), true),
+  binary("MUL", (a, b) => N(a * b), true),
+  binary("DIV", (a, b) => (b === 0 ? operationError("Division by zero.") : N(a / b)), true),
   binary("MOD", (a, b) => (b === 0 ? operationError("Division by zero.") : N(a % b))),
   fn(
     "POW",
@@ -113,10 +135,12 @@ export const arithmeticFunctions = (): FlFunction[] => [
   fn(
     "ABS",
     overload((a) => N(Math.abs(num(a[0]))), numberArg("num")),
+    missingUnary(),
   ),
   fn(
     "NEG",
     overload((a) => N(0 - num(a[0])), numberArg("num")),
+    missingUnary(),
   ),
   rounding("CEIL", "ceiling"),
   rounding("FLOOR", "floor"),

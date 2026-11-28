@@ -20,6 +20,11 @@ export interface IArgumentTemplate {
   readonly multiple: boolean;
   /** The argument may be omitted. */
   readonly optional: boolean;
+  /**
+   * The argument, or with an {@link elementType} every element, may also be `null`: the base types `Number, Null` of
+   * a collection template (since `core-1.3`, docs/standards/core/README.md, "Missing values"). `false` if not given.
+   */
+  readonly nullable?: boolean;
   /** `...name? <Type>` */
   toString(): string;
 }
