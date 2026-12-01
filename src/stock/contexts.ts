@@ -1,7 +1,16 @@
 import type { IObject, IValue } from "../abstractions/primitives.js";
 import type { ContextType, IContext, IEnvironment } from "../abstractions/structures.js";
-import { Errors, Executor, FlObject, IterationContext, TypeNames, Value } from "../core/index.js";
-import { type Candle, candleToValue, isValidCandle } from "./candle.js";
+import {
+  ComputedConstant,
+  Errors,
+  Executor,
+  FlObject,
+  IterationContext,
+  TypeNames,
+  Types,
+  Value,
+} from "../core/index.js";
+import { type Candle, candleAttributes, candleObject, isValidCandle } from "./candle.js";
 import { STOCK_IDENTIFIER, StockFunctionNames } from "./names.js";
 
 /** Candles of another timeframe, provided by the host application (docs/standards/stock/README.md, "Other timeframes"). */
@@ -111,7 +120,7 @@ export class StockSeries {
   readonly instrument: string | null;
   readonly timeframeLength: number | undefined;
   candles: readonly Candle[] = [];
-  candlesValue!: IValue;
+  #candlesValue: IValue | undefined;
   open!: IValue;
   high!: IValue;
   low!: IValue;
@@ -143,19 +152,33 @@ export class StockSeries {
       if (!isValidCandle(candle)) throw new RangeError(`Candle ${i} does not meet the requirements of Stock.Candle.`);
     });
     this.candles = Object.freeze(candles);
-    this.candlesValue = Value.array(this.candles.map(candleToValue), "CANDLES");
-    const candleValues = this.candlesValue.raw as readonly IValue[];
-    const attribute = (key: string, name: string): IValue =>
-      Value.array(
-        candleValues.map((candle) => (candle.raw as IObject).getProperty(key)!.getValue()),
-        name,
+    // The series are made of the values of the attributes; the Objects of the candles only when CANDLES is read
+    const series: IValue[][] = [[], [], [], [], [], []];
+    for (const candle of candles) {
+      const attributes = candleAttributes(candle);
+      for (let a = 0; a < 6; a++) series[a]!.push(attributes[a]!);
+    }
+    this.#candlesValue = undefined;
+    this.open = Value.array(series[0]!, "OPEN");
+    this.high = Value.array(series[1]!, "HIGH");
+    this.low = Value.array(series[2]!, "LOW");
+    this.close = Value.array(series[3]!, "CLOSE");
+    this.volume = Value.array(series[4]!, "VOLUME");
+    this.time = Value.array(series[5]!, "TIME");
+  }
+
+  /** `CANDLES`: the Objects of the candles, made when they are first read, with the values of the series. */
+  get candlesValue(): IValue {
+    if (this.#candlesValue === undefined) {
+      const series = [this.open, this.high, this.low, this.close, this.volume, this.time].map(
+        (value) => value.raw as readonly IValue[],
       );
-    this.open = attribute("open", "OPEN");
-    this.high = attribute("high", "HIGH");
-    this.low = attribute("low", "LOW");
-    this.close = attribute("close", "CLOSE");
-    this.volume = attribute("volume", "VOLUME");
-    this.time = attribute("time", "TIME");
+      this.#candlesValue = Value.array(
+        this.candles.map((_, i) => candleObject(series.map((attribute) => attribute[i]!))),
+        "CANDLES",
+      );
+    }
+    return this.#candlesValue;
   }
 
   /**
@@ -358,7 +381,8 @@ export class StockContext extends IterationContext {
   }
 
   #setSeriesConstants(): void {
-    this.setConstant("CANDLES", this.series.candlesValue);
+    const series = this.series;
+    this.setContainer(new ComputedConstant("CANDLES", Types.Array, () => series.candlesValue));
     this.setConstant("OPEN", this.series.open);
     this.setConstant("HIGH", this.series.high);
     this.setConstant("LOW", this.series.low);

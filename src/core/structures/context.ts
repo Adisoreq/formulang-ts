@@ -71,13 +71,29 @@ export class Context extends FlObject implements IContext {
     this.loadOnce();
     // Step 2: NOW is set once for the whole execution
     if (this.refreshesNowOnPreExecute || !this.hasKey(EnvironmentConstants.now)) this.refreshNow();
-    for (const key of this.environment.keys) {
-      const container = this.environment.getProperty(key);
+    // Nothing to copy if neither the keys of the environment nor the copies changed since the last copying
+    const environment = this.environment;
+    const revision = environment instanceof FlObject ? environment.revision : undefined;
+    if (
+      revision !== undefined &&
+      revision === this.#copiedRevision &&
+      this.#environmentVariables.revision === this.#copiesRevision
+    ) {
+      return;
+    }
+    for (const key of environment.keys) {
+      const container = environment.getProperty(key);
       if (container?.containerType === ContainerType.Variable && !this.#environmentVariables.hasKey(key)) {
         this.#environmentVariables.initVariable(key, container.getValue());
       }
     }
+    this.#copiedRevision = revision;
+    this.#copiesRevision = this.#environmentVariables.revision;
   }
+
+  // Revisions of the environment and of the copies of its variables after the last copying
+  #copiedRevision: number | undefined;
+  #copiesRevision = -1;
 
   /**
    * Whether every {@link preExecute} sets `NOW` to the current time. The Default Context does; the Iteration
@@ -126,15 +142,15 @@ export class Context extends FlObject implements IContext {
    * the value of the environment back. The result is the same as removing every copy and copying them again.
    */
   protected clearVariables(): void {
-    for (const key of this.keys) {
-      if (this.getProperty(key)?.containerType === ContainerType.Variable) this.removeProperty(key);
-    }
-    for (const key of this.#environmentVariables.keys) {
+    this.removeVariables();
+    const copies = this.#environmentVariables;
+    for (const copy of copies.containers()) {
+      const key = copy.name;
       const original = this.environment.getProperty(key);
       if (original?.containerType !== ContainerType.Variable) {
-        this.#environmentVariables.removeProperty(key);
-      } else if (this.#environmentVariables.getProperty(key)!.getValue() !== original.getValue()) {
-        this.#environmentVariables.setContainer(new Variable(key, original.getValue()));
+        copies.removeProperty(key);
+      } else if (copy.getValue() !== original.getValue()) {
+        copies.setContainer(new Variable(key, original.getValue()));
       }
     }
   }
@@ -306,9 +322,13 @@ export class IterationContext extends Context {
   protected override loadContextData(): void {
     this.setConstant(IterationContext.countConstant, Value.number(this.#count, IterationContext.countConstant));
     this.setContainer(
-      new ComputedConstant(IterationContext.iterationConstant, Types.Number, () =>
-        Value.number(this.#iteration + arrayIndexing(this), IterationContext.iterationConstant),
-      ),
+      new ComputedConstant(IterationContext.iterationConstant, Types.Number, () => {
+        // The same value is read many times in an iteration; @array_indexing may change while it runs
+        const index = this.#iteration + arrayIndexing(this);
+        const known = this.#iterationValue;
+        if (known !== undefined && known.raw === index) return known;
+        return (this.#iterationValue = Value.number(index, IterationContext.iterationConstant));
+      }),
     );
     this.setContainer(
       (this.#previousContainer = new ReplaceableConstant(IterationContext.previousConstant, this.#previous)),
@@ -323,6 +343,7 @@ export class IterationContext extends Context {
   }
 
   #previousContainer: ReplaceableConstant | undefined;
+  #iterationValue: IValue | undefined;
 
   /**
    * Prepares an iteration: removes the variables of the previous one, sets `I`, `PREV` and `HISTORY`, and copies

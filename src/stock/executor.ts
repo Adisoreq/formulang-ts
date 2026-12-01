@@ -3,11 +3,13 @@ import {
   Errors,
   ExecutionResult,
   Executor,
+  type ExecutionOptionsArgument,
   type FormulaSource,
   IterationExecutionResult,
   TypeNames,
   Value,
 } from "../core/index.js";
+import { executionOptions } from "../core/processing/executor.js";
 import { type IndicatorContext, type PatternContext, StrategyContext } from "./contexts.js";
 
 function operationError(message: string): IValue {
@@ -112,14 +114,15 @@ export class StockExecutor {
    * An Error of an iteration is returned as it is.
    */
   executeIndicator(formula: FormulaSource, context: IndicatorContext): IValue {
-    const run = this.executor.executeIterations(formula, context, true);
+    const run = this.executor.executeIterations(formula, context, { stopOnError: true });
     if (!run.successful) return Value.error(run.error);
     return indicatorResultsError(run.values) ?? Value.array(run.values);
   }
 
   /** Runs a pattern formula once per candle; every result must be a Boolean. */
-  executePattern(formula: FormulaSource, context: PatternContext, stopOnError = true): PatternResult {
-    const run = this.executor.executeIterations(formula, context, stopOnError);
+  executePattern(formula: FormulaSource, context: PatternContext, options?: ExecutionOptionsArgument): PatternResult {
+    const { stopOnError } = executionOptions(options);
+    const run = this.executor.executeIterations(formula, context, { stopOnError });
     const indices: number[] = [];
     let error = run.error;
     for (let i = 0; i < run.results.length; i++) {
@@ -140,7 +143,7 @@ export class StockExecutor {
    * `OPERATION_ERROR` if an iteration returns a value that is not a Boolean.
    */
   executePatternSeries(formula: FormulaSource, context: PatternContext): IValue {
-    const result = this.executePattern(formula, context, true);
+    const result = this.executePattern(formula, context, { stopOnError: true });
     if (!result.successful) return Value.error(result.error);
     return Value.array(result.iterations.values);
   }
@@ -150,14 +153,19 @@ export class StockExecutor {
    * `{ signal, reason?, checks?, ... }`; the signal is clamped to [-1, 1]. `PARAMETERS` is first completed with the
    * `default` values of the metadata of the formula (`StrategyContext.completeParameters`).
    */
-  executeStrategy(formula: FormulaSource, context: StrategyContext, stopOnError = true): StrategyResult {
+  executeStrategy(
+    formula: FormulaSource,
+    context: StrategyContext,
+    options?: ExecutionOptionsArgument,
+  ): StrategyResult {
+    const { stopOnError } = executionOptions(options);
     const prepared = typeof formula === "string" ? this.executor.prepare(formula, context) : formula;
     let run: IterationExecutionResult;
     if (prepared instanceof ExecutionResult) {
       run = new IterationExecutionResult([prepared]);
     } else {
       context.completeParameters(prepared.metadata);
-      run = this.executor.executeIterations(prepared, context, stopOnError);
+      run = this.executor.executeIterations(prepared, context, { stopOnError });
     }
     const signals: (number | null)[] = [];
     const signalObjects: (IObject | undefined)[] = [];

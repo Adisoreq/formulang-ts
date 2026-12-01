@@ -9,6 +9,25 @@
 
 All notable changes of **FormuLang-TS**. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the library uses [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+Faster execution of formulas run for every candle or element; the results, the errors, the memory and the order of side effects are the same as in `1.3.0`. Values and their arrays are not frozen by default (see `Value.freezeValues`).
+
+### Changed
+- Values and the arrays of Array values are no longer frozen by default: V8 creates frozen values more slowly and runs every operation on a frozen array several times slower (e.g. `RANGE`, `AVG` and `MAP`). Their properties are still `readonly` and their arrays `readonly IValue[]`, and no function changes them. `Value.freezeValues = true` freezes them again, e.g. in the tests of a host application. Errors, types and argument templates are still frozen.
+- The evaluator compiles every sequence once for every environment into JavaScript closures instead of interpreting the tree in every execution. A sequence of side-effect-free functions (without writes to the memory, or with one write and no `IF`, `AND` or `OR`) is a tree of closures; any other one follows the parsing queue as before. The functions defined when a sequence is compiled are resolved once.
+- An overload whose templates are of one base type or of any type is matched without the general rules; the element types of an array of 64 or more elements are checked once for every element type (e.g. `CLOSE` passed in every iteration).
+- An iteration does not copy the keys of the context and of the environment: the variables are removed only if there are any, and the environment variables are copied again only if the keys of the environment or the copies changed (`FlObject.revision`, internal).
+- The Objects of `CANDLES` are created when `CANDLES` is first read; `OPEN`, `HIGH`, `LOW`, `CLOSE`, `VOLUME` and `TIME` are made from the candles directly.
+- `I`, `SUCCESS`, `null`, `true`, `false` and the extended types (e.g. `Object<Stock.Candle>`) are not created again for every use (they are immutable).
+- The parameters of a lambda are kept in an array instead of a `Map`.
+
+### Added
+- `Value.freezeValues` (`false` by default): every value and every array made by `Value.array` is frozen, so a change by the host application throws an exception. The tests of the library set it (`tests/setup.ts`).
+- `ExecutionOptions` (`{ stopOnError }`) for `Executor.executeIterations`, `resumeIterations` and `executeFrames`, and for `StockExecutor.executePattern` and `executeStrategy`, so options can be added without more positional arguments. A boolean is still accepted as `stopOnError` (`ExecutionOptionsArgument`).
+- `npm run bench`: the time per candle of indicators, a pattern and strategies, compared with plain TypeScript implementations (`bench/run.ts`).
+- Tests that compare the compiled evaluator with the tree interpreter of `1.3.0` (`tests/unit/evaluator-differential.test.ts`).
+
 ## [1.3.0] - 2026-11-28
 
 **Supported standards:** `core-1.3`, `stock-1.3` ([`Adisoreq/FormuLang@f4dfc3e`](https://github.com/Adisoreq/FormuLang/tree/f4dfc3e); backward compatible with `core-1.0` - `core-1.2` and `stock-1.0` - `stock-1.2`). Formulas whose result is a value in `1.2` give the same value; only formulas whose result was an Error can give a value now (also inside `IFERR` and `ISERR`). FormuLang.NET does not implement `1.3` yet, so the choices that the standard leaves open are listed in [Conformance](docs/conformance.md#implementation-choices) (I33 - I37) to be agreed with it.

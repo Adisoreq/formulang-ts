@@ -3,6 +3,7 @@ import type { IError, IType, IValue } from "../../abstractions/primitives.js";
 import type { IEnvironment } from "../../abstractions/structures.js";
 import { Errors } from "../errors.js";
 import { TypeNames, Types } from "../primitives/types.js";
+import { isLongValueArray } from "../primitives/value.js";
 
 export interface ArgumentTemplateOptions {
   /** The argument may be omitted. */
@@ -99,18 +100,39 @@ export function validateTemplates(templates: readonly IArgumentTemplate[]): IErr
   return Errors.success();
 }
 
+// An array of a value cannot change (its elements are immutable values), so the element types of a long one (e.g. a
+// series of candles passed in every iteration) are checked once for every element type
+const checkedElements = new WeakMap<readonly IValue[], Map<string, boolean>>();
+
+function elementsMatch(elements: readonly IValue[], base: string, nullable: boolean): boolean {
+  if (!isLongValueArray(elements)) return scanElements(elements, base, nullable);
+  const key = nullable ? `${base}?` : base;
+  let checks = checkedElements.get(elements);
+  const known = checks?.get(key);
+  if (known !== undefined) return known;
+  const result = scanElements(elements, base, nullable);
+  if (checks === undefined) checkedElements.set(elements, (checks = new Map()));
+  checks.set(key, result);
+  return result;
+}
+
+function scanElements(elements: readonly IValue[], base: string, nullable: boolean): boolean {
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i]!.type.base;
+    if (element !== base && !(nullable && element === TypeNames.Null)) return false;
+  }
+  return true;
+}
+
 /** Whether a value matches an argument template (docs/implementation/argument_template.md). */
 export function matchesTemplate(value: IValue, template: IArgumentTemplate, environment: IEnvironment): boolean {
   if (template.anyType) return true;
   const nullable = template.nullable === true;
   if (template.elementType !== undefined) {
-    const base = template.elementType.base;
     return (
       value.type.base === TypeNames.Array &&
       Array.isArray(value.raw) &&
-      (value.raw as IValue[]).every(
-        (element) => element.type.base === base || (nullable && element.type.base === TypeNames.Null),
-      )
+      elementsMatch(value.raw as readonly IValue[], template.elementType.base, nullable)
     );
   }
   if (nullable && value.type.base === TypeNames.Null) return true;
@@ -151,4 +173,48 @@ export function matchesTemplates(
     a++;
   }
   return a === values.length;
+}
+
+/** Matches arguments against an argument collection template, as {@link matchesTemplates}. */
+export type TemplatesMatcher = (values: readonly IValue[], environment: IEnvironment) => boolean;
+
+/**
+ * @internal A function that gives the result of {@link matchesTemplates} for the templates. Templates of one
+ * argument each, of a base type or of any type (the operators and most functions), are compared without the general
+ * rules.
+ */
+export function templatesMatcher(templates: readonly IArgumentTemplate[]): TemplatesMatcher {
+  const simple = templates.every(
+    (t) =>
+      t instanceof ArgumentTemplate &&
+      !t.multiple &&
+      !t.optional &&
+      t.elementType === undefined &&
+      (t.anyType || !t.type.hasExtension()),
+  );
+  if (!simple) return (values, environment) => matchesTemplates(values, templates, environment);
+  const count = templates.length;
+  // The base type of every argument; undefined for any type
+  const bases = templates.map((t) => (t.anyType ? undefined : t.type.base));
+  const nullable = templates.map((t) => t.nullable === true);
+  if (nullable.every((n) => !n) && bases.every((b) => b !== undefined)) {
+    if (count === 1) {
+      const [a] = bases as [string];
+      return (values) => values.length === 1 && values[0]!.type.base === a;
+    }
+    if (count === 2) {
+      const [a, b] = bases as [string, string];
+      return (values) => values.length === 2 && values[0]!.type.base === a && values[1]!.type.base === b;
+    }
+  }
+  return (values) => {
+    if (values.length !== count) return false;
+    for (let i = 0; i < count; i++) {
+      const base = bases[i];
+      if (base === undefined) continue;
+      const actual = values[i]!.type.base;
+      if (actual !== base && !(nullable[i] && actual === TypeNames.Null)) return false;
+    }
+    return true;
+  };
 }

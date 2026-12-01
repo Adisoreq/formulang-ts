@@ -200,6 +200,22 @@ const run = executor.executeIterations("IF(ISNULL(PREV), 1, PREV * 2)", Iteratio
 run.values.map(String);   // ["1", "2", "4", "8"]
 ```
 
+The iterations stop at the first Error. The last argument takes `ExecutionOptions`, the same for `resumeIterations`, `executeFrames` and the `executePattern` and `executeStrategy` of the Stock standard:
+
+```ts
+executor.executeIterations(formula, context, { stopOnError: false }); // every iteration; PREV is null after an Error
+```
+
+A boolean is still accepted as `stopOnError` (the form of the versions up to 1.3.0).
+
+Values must not be changed by the host application, neither their properties nor the arrays of Array values (`value.raw`): many are shared, e.g. `null`, `true` and the elements of `CLOSE` by every iteration. They are not frozen, because V8 creates frozen values more slowly and runs every operation on a frozen array several times slower. While developing or testing the host application, set `Value.freezeValues = true` once, before the values are made, so that a change throws an exception:
+
+```ts
+import { Value } from "formulang-ts";
+
+if (import.meta.env.DEV) Value.freezeValues = true; // e.g. in a Vite application
+```
+
 ### Running single stages
 
 Every stage is an interface in `formulang-ts/abstractions` with a Core implementation. Stages can be used on their own, or replaced in the executor (`withValidator`, `withCleaner`, `withTokenizer`, `withParser`, `withEvaluator`):

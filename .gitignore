@@ -167,3 +167,4 @@ docs/api/
 
 # Release packages (scripts/pack.mjs)
 artifacts/
+bench/.out

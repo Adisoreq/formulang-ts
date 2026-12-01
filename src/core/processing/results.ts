@@ -15,6 +15,7 @@ import type {
 import type { IContext, IEnvironment } from "../../abstractions/structures.js";
 
 const NO_WARNINGS: readonly IWarning[] = Object.freeze([]);
+const NO_ERRORS: readonly IError[] = Object.freeze([]);
 import { Errors } from "../errors.js";
 import { TypeNames } from "../primitives/types.js";
 import { SerializationOptions, serialize } from "../serialization/serializer.js";
@@ -173,7 +174,7 @@ export class ExecutionResult extends OperationResult implements IExecutionResult
     warnings: readonly IWarning[] = NO_WARNINGS,
   ) {
     super();
-    this.validationErrors = Object.freeze([...validationErrors]);
+    this.validationErrors = validationErrors.length === 0 ? NO_ERRORS : Object.freeze([...validationErrors]);
     this.warnings = warnings.length === 0 ? NO_WARNINGS : Object.freeze([...warnings]);
     const raw = value.raw as IError | undefined;
     this.error = value.type.base === TypeNames.Error && raw !== undefined && raw.isFailed() ? raw : Errors.success();

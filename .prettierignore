@@ -7,3 +7,4 @@ package-lock.json
 samples/**/dist
 tests/conformance/data
 tests/conformance/spec
+bench/.out

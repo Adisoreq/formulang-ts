@@ -83,6 +83,8 @@ The key of a node is its canonical form, used as the key of the primitive map. T
 
 `Evaluator` traverses the parsing queue of every sequence bottom-up (highest level first). It works only with the interfaces of the abstractions (`IParsingResult`, `IExpressionNode`), so it can evaluate the result of any `IParser`. The values are kept per node of the current queue. A call is resolved by name in the environment (`IEnvironment.getFunction`); the first argument of `SET`, `INIT` and `COND_SET` (`IProcedure.takesVariable`) is passed as a `VariableReference` instead of being read.
 
+Every sequence is compiled once for every environment into JavaScript closures, so a formula executed for every candle or element is not interpreted again. A sequence with only side-effect-free functions (apart from an assignment at its root) and without writes to the memory, or with one write and no `IF`, `AND` or `OR`, becomes a tree of closures: every node computes its children and then itself, and the branch of an `IF` with a Boolean condition that is not selected is skipped. The order of these nodes cannot change a result. Any other sequence follows the parsing queue with the values in an array, and tracks the writes to the memory of every call. The functions defined when the sequence is compiled are resolved once (a function cannot be redefined); the others are looked up in every call. `tests/unit/evaluator-differential.test.ts` compares the results, the memory and the order of side effects with the tree interpreter of 1.3.0 (`tests/support/tree-evaluator.ts`), and `npm run bench` measures formulas executed for every candle.
+
 A lambda expression evaluates to a `Lambda` delegate that captures the scope it was created in, so its body can read context variables and the parameters of enclosing lambdas. Functions receive the `IContext` of the execution, because the environment variables a formula changes (e.g. `@array_indexing = 1`) exist only in the context.
 
 ### Numbers
@@ -104,7 +106,7 @@ The host application chooses the context a formula runs in (pre-execution, step 
 - **One standard, one module.** Code that belongs to an extension standard does not go into the core.
 - **Standard identifiers come from the standard.** Error codes and names, operator spellings and binding powers, function signatures and standard identifiers (`core-1.0`) are copied from the standard documents; see [Development](development.md#keeping-the-library-in-sync-with-the-standard).
 - **Same results as the reference implementation.** Behavior that the standard leaves open is decided as in FormuLang.NET, and listed in [Conformance](conformance.md#implementation-choices).
-- **Immutable values.** Values, types, errors, tokens and stage results are immutable; only containers (variables) and objects change.
+- **Immutable values.** Values, types, errors, tokens and stage results are immutable; only containers (variables) and objects change. The properties of a value are `readonly` and the array of an Array value is `readonly IValue[]`; no function changes them, but they are frozen only with `Value.freezeValues = true` (the tests set it in `tests/setup.ts`): V8 creates frozen values more slowly and runs every operation on a frozen array several times slower.
 
 ## Design patterns
 

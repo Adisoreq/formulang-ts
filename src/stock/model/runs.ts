@@ -122,7 +122,7 @@ export abstract class LiveRun<TResult extends RunResult> {
     const prepared = this.#prepare();
     if (prepared instanceof ExecutionResult) return this.failed(0, prepared.error);
     this.#values = [];
-    return this.#collect(this.#executor.executeIterations(prepared, this.context, false), 0);
+    return this.#collect(this.#executor.executeIterations(prepared, this.context, { stopOnError: false }), 0);
   }
 
   /** Adds the candles that closed after the last one, and executes the formula only for them. */
@@ -132,7 +132,7 @@ export abstract class LiveRun<TResult extends RunResult> {
     const prepared = this.#prepare();
     if (prepared instanceof ExecutionResult) return this.failed(from, prepared.error);
     if (from === 0) return this.start();
-    return this.#collect(this.#executor.resumeIterations(prepared, this.context, false), from);
+    return this.#collect(this.#executor.resumeIterations(prepared, this.context, { stopOnError: false }), from);
   }
 
   /** The state of the executed candles (`PREV`, `HISTORY`, the memory), e.g. to store it in the host application. */

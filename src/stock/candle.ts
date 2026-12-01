@@ -49,13 +49,25 @@ const numberOrNull = (value: number | null): IValue => (value === null ? Value.n
 
 /** The candle as an `Object<Stock.Candle>` with all six attributes. */
 export function candleToValue(candle: Candle): IValue {
+  return candleObject(candleAttributes(candle));
+}
+
+/** @internal The values of the six attributes of a candle, in their order ({@link CANDLE_ATTRIBUTES}). */
+export function candleAttributes(candle: Candle): readonly IValue[] {
+  return [
+    number(candle.open),
+    number(candle.high),
+    number(candle.low),
+    number(candle.close),
+    numberOrNull(optional(candle.volume)),
+    numberOrNull(optional(candle.time)),
+  ];
+}
+
+/** @internal The candle as an `Object<Stock.Candle>` from the values of its six attributes, in their order. */
+export function candleObject(attributes: readonly IValue[]): IValue {
   const object = new FlObject();
-  object.initVariable("open", number(candle.open));
-  object.initVariable("high", number(candle.high));
-  object.initVariable("low", number(candle.low));
-  object.initVariable("close", number(candle.close));
-  object.initVariable("volume", numberOrNull(optional(candle.volume)));
-  object.initVariable("time", numberOrNull(optional(candle.time)));
+  for (let i = 0; i < CANDLE_ATTRIBUTES.length; i++) object.initVariable(CANDLE_ATTRIBUTES[i]!, attributes[i]!);
   return Value.object(object, CANDLE_TYPE);
 }
 

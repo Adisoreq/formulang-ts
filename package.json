@@ -87,6 +87,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
+    "bench": "esbuild bench/run.ts --bundle --platform=node --format=esm --outfile=bench/.out/run.mjs --log-level=warning && node bench/.out/run.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

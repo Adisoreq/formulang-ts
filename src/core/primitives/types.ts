@@ -62,6 +62,8 @@ class FlType implements IType {
   }
 }
 
+const extendedTypes = new Map<string, IType>();
+
 /** Factory of types. */
 export const Types = {
   Null: new FlType(TypeNames.Null, undefined) as IType,
@@ -77,7 +79,12 @@ export const Types = {
 
   /** A type with an optional extended type, e.g. `Types.of("Object", "Stock.Candle")`. */
   of(base: string, extended?: string): IType {
-    return new FlType(base, extended);
+    if (extended === undefined) return new FlType(base, extended);
+    // Types are immutable, so an extended type (e.g. of every candle) is one instance
+    const key = `${base}<${extended}>`;
+    let known = extendedTypes.get(key);
+    if (known === undefined) extendedTypes.set(key, (known = new FlType(base, extended)));
+    return known;
   },
 
   /** The same base type and the same extended type. */

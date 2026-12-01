@@ -1,4 +1,5 @@
 import type { IContainer, IError, IObject, IValue } from "../../abstractions/primitives.js";
+import { ContainerType } from "../../abstractions/primitives.js";
 import { Errors } from "../errors.js";
 import { objectToString } from "../serialization/serializer.js";
 import { Constant, type Container, Variable } from "./containers.js";
@@ -9,6 +10,9 @@ import { Constant, type Container, Variable } from "./containers.js";
  */
 export class FlObject implements IObject {
   readonly #properties = new Map<string, Container>();
+  // Number of the variables among the containers, and a counter of the changes of the keys or the containers
+  #variableCount = 0;
+  #revision = 0;
 
   get keys(): readonly string[] {
     return [...this.#properties.keys()];
@@ -47,17 +51,55 @@ export class FlObject implements IObject {
 
   /** Adds or replaces a container; a replaced key keeps its position. */
   setContainer(container: Container): void {
+    const replaced = this.#properties.get(container.name);
+    if (replaced !== undefined) this.#forget(replaced);
     this.#properties.set(container.name, container);
+    this.#count(container);
   }
 
   removeProperty(key: string): boolean {
+    const container = this.#properties.get(key);
+    if (container === undefined) return false;
+    this.#forget(container);
     return this.#properties.delete(key);
+  }
+
+  /**
+   * @internal A counter that changes whenever a key is added or removed or a container is replaced (not when the
+   * value of a variable changes), so a context can tell that the keys of its environment did not change.
+   */
+  get revision(): number {
+    return this.#revision;
+  }
+
+  /** @internal The containers, in the order of their keys; a container may be removed while they are iterated. */
+  containers(): IterableIterator<Container> {
+    return this.#properties.values();
+  }
+
+  /** @internal Removes every variable; the constants stay. */
+  protected removeVariables(): void {
+    if (this.#variableCount === 0) return;
+    for (const container of this.#properties.values()) {
+      if (container.containerType === ContainerType.Variable) this.removeProperty(container.name);
+    }
   }
 
   #init(container: Container): boolean {
     if (this.#properties.has(container.name)) return false;
     this.#properties.set(container.name, container);
+    this.#count(container);
     return true;
+  }
+
+  #count(container: Container): void {
+    this.#revision++;
+    if (container.containerType === ContainerType.Variable) this.#variableCount++;
+  }
+
+  #forget(container: Container): void {
+    this.#revision++;
+    if (container.containerType === ContainerType.Variable) this.#variableCount--;
   }
 
   /** `{ key: value }` */

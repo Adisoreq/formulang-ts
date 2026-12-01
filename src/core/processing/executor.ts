@@ -38,6 +38,24 @@ interface CachedParser {
 /** A formula text, or a formula prepared by {@link Executor.prepare}. */
 export type FormulaSource = string | IPreparedFormula;
 
+/** Options of an execution in many iterations or frames. Every option has a default, so `{}` is valid. */
+export interface ExecutionOptions {
+  /**
+   * Stop at the first iteration or frame that results in an Error (`true` by default). With `false` every one is
+   * executed, and the iteration after an Error gets `null` as `PREV` (conformance I14).
+   */
+  readonly stopOnError?: boolean;
+}
+
+/** {@link ExecutionOptions}, or a boolean: the `stopOnError` of the versions up to 1.3.0. */
+export type ExecutionOptionsArgument = ExecutionOptions | boolean;
+
+/** @internal The options with their defaults. */
+export function executionOptions(options: ExecutionOptionsArgument | undefined): Required<ExecutionOptions> {
+  if (typeof options === "boolean") return { stopOnError: options };
+  return { stopOnError: options?.stopOnError ?? true };
+}
+
 /**
  * Runs the whole execution (docs/semantics/execution.md): pre-execution, validation, metadata reading, clean-up,
  * tokenization, parsing, evaluation and finalization. The pipeline stops at the first stage that fails.
@@ -116,16 +134,20 @@ export class Executor {
   /**
    * Executes a formula once per iteration of an Iteration Context. The formula is prepared (validated, cleaned
    * up, tokenized and parsed) once; a formula that does not parse fails once. By default the iterations stop at
-   * the first Error; with `stopOnError = false` the next iteration gets `null` as `PREV` (conformance I14).
+   * the first Error; with `{ stopOnError: false }` the next iteration gets `null` as `PREV` (conformance I14).
    *
    * The first iteration starts with an empty `HISTORY` and an empty memory.
    */
-  executeIterations(formula: FormulaSource, context: IterationContext, stopOnError = true): IterationExecutionResult {
+  executeIterations(
+    formula: FormulaSource,
+    context: IterationContext,
+    options?: ExecutionOptionsArgument,
+  ): IterationExecutionResult {
     if (context.count === 0) return new IterationExecutionResult([]);
     context.beginIteration(0);
     const prepared = this.#preparedFor(formula, context);
     if (prepared instanceof ExecutionResult) return new IterationExecutionResult([prepared]);
-    return this.#iterate(prepared, context, 0, stopOnError);
+    return this.#iterate(prepared, context, 0, executionOptions(options));
   }
 
   /**
@@ -137,20 +159,24 @@ export class Executor {
    *
    * @returns The results of the resumed iterations only.
    */
-  resumeIterations(formula: FormulaSource, context: IterationContext, stopOnError = true): IterationExecutionResult {
+  resumeIterations(
+    formula: FormulaSource,
+    context: IterationContext,
+    options?: ExecutionOptionsArgument,
+  ): IterationExecutionResult {
     const start = context.completedIterations;
-    if (start === 0) return this.executeIterations(formula, context, stopOnError);
+    if (start === 0) return this.executeIterations(formula, context, options);
     if (start >= context.count) return new IterationExecutionResult([]);
     const prepared = this.#preparedFor(formula, context);
     if (prepared instanceof ExecutionResult) return new IterationExecutionResult([prepared]);
-    return this.#iterate(prepared, context, start, stopOnError);
+    return this.#iterate(prepared, context, start, executionOptions(options));
   }
 
   #iterate(
     prepared: IParsingResult,
     context: IterationContext,
     start: number,
-    stopOnError: boolean,
+    { stopOnError }: Required<ExecutionOptions>,
   ): IterationExecutionResult {
     const results: ExecutionResult[] = [];
     let previous: IValue | undefined = start === 0 ? undefined : context.lastResult;
@@ -180,15 +206,16 @@ export class Executor {
 
   /**
    * Executes the formula once for every frame (time and delta in seconds, optional `NOW` in milliseconds). The
-   * formula is parsed only once. By default the frames stop at the first Error; with `stopOnError = false` every
+   * formula is parsed only once. By default the frames stop at the first Error; with `{ stopOnError: false }` every
    * frame is executed.
    */
   executeFrames(
     formula: FormulaSource,
     context: TimeContext,
     frames: Iterable<{ readonly timeSeconds: number; readonly deltaSeconds: number; readonly now?: number }>,
-    stopOnError = true,
+    options?: ExecutionOptionsArgument,
   ): IterationExecutionResult {
+    const { stopOnError } = executionOptions(options);
     const runner = this.createFrameRunner(formula, context);
     const results: ExecutionResult[] = [];
     for (const frame of frames) {

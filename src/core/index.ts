@@ -37,7 +37,12 @@ export {
   Sequence,
 } from "./processing/nodes.js";
 export { Evaluator, Lambda } from "./processing/evaluator.js";
-export { Executor, type FormulaSource } from "./processing/executor.js";
+export {
+  Executor,
+  type ExecutionOptions,
+  type ExecutionOptionsArgument,
+  type FormulaSource,
+} from "./processing/executor.js";
 export { FrameRunner } from "./processing/frame-runner.js";
 export {
   ValidationResult,

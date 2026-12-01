@@ -5,7 +5,7 @@ import type { IContext } from "../../abstractions/structures.js";
 import { Errors } from "../errors.js";
 import { TypeNames, Types } from "../primitives/types.js";
 import { Value } from "../primitives/value.js";
-import { matchesTemplates, validateTemplates } from "./argument-template.js";
+import { type TemplatesMatcher, templatesMatcher, validateTemplates } from "./argument-template.js";
 
 /** Implementation of an overload. The arguments match the template of the overload. */
 export type FunctionImplementation = (args: readonly IValue[], context: IContext) => IValue;
@@ -21,14 +21,17 @@ export class FunctionOverload implements IFunctionOverload {
     if (validation.isFailed()) throw new TypeError(validation.message);
     this.template = Object.freeze([...template]);
     this.#implementation = implementation;
+    this.#matches = templatesMatcher(this.template);
   }
+
+  readonly #matches: TemplatesMatcher;
 
   invoke(parameters: readonly IValue[], context: IContext): IValue {
     return this.#implementation(parameters, context);
   }
 
   matches(parameters: readonly IValue[], context: IContext): boolean {
-    return matchesTemplates(parameters, this.template, context.environment);
+    return this.#matches(parameters, context.environment);
   }
 
   toString(): string {

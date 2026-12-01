@@ -80,12 +80,12 @@ export class ContextMemory implements IMemory {
         this.#values.delete(write.key);
       }
     }
-    this.#pending = [];
+    if (this.#pending.length !== 0) this.#pending = [];
   }
 
   /** Drops the writes of the iteration (the iteration resulted in an Error). */
   rollback(): void {
-    this.#pending = [];
+    if (this.#pending.length !== 0) this.#pending = [];
   }
 
   /** Empties the memory, as before the first iteration. */

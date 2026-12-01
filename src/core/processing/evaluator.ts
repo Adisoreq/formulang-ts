@@ -1,4 +1,4 @@
-import type { IFunctionOverload, ILambda } from "../../abstractions/functions.js";
+import type { IFunction, IFunctionOverload, ILambda } from "../../abstractions/functions.js";
 import type { IError, IType, IValue } from "../../abstractions/primitives.js";
 import { ContainerType, FunctionType, PrimitiveType } from "../../abstractions/primitives.js";
 import type {
@@ -22,27 +22,28 @@ import { ContextMemory } from "../structures/memory.js";
 import { EvaluationResult } from "./results.js";
 
 /**
- * Writes to the memory of the context (core-1.2) made while a sequence is evaluated: the range of the collected
- * writes made by every call node, so the writes of the nodes that are not on the selected path can be discarded.
+ * Parameters of the lambdas being invoked; a lambda body can read the parameters of enclosing lambdas. A name given
+ * twice in one parameter list is the last one.
  */
-class WriteTracker {
-  writes: Map<IExpressionNode, readonly [number, number]> | undefined;
-
-  constructor(readonly memory: ContextMemory) {}
-}
-
-/** Parameters of the lambdas being invoked; a lambda body can read the parameters of enclosing lambdas. */
 class Scope {
   constructor(
-    readonly context: IContext,
-    private readonly parameters: ReadonlyMap<string, IValue> | undefined,
+    private readonly names: readonly string[],
+    private readonly values: readonly IValue[],
     private readonly parent: Scope | undefined,
   ) {}
 
   lookup(name: string): IValue | undefined {
-    return this.parameters?.get(name) ?? this.parent?.lookup(name);
+    const names = this.names;
+    for (let i = names.length - 1; i >= 0; i--) if (names[i] === name) return this.values[i];
+    return this.parent?.lookup(name);
   }
 }
+
+/** A compiled sequence: evaluates the sequence in a context, with the parameters of the enclosing lambdas. */
+type SequenceRun = (context: IContext, scope: Scope | undefined) => IValue;
+
+/** A compiled node of a tree-compiled sequence: computes the value of the node and of its children. */
+type NodeRun = (context: IContext, scope: Scope | undefined) => IValue;
 
 /**
  * Evaluation stage (docs/semantics/evaluation.md): traverses the parsing queue of every sequence bottom-up.
@@ -50,99 +51,300 @@ class Scope {
  * of the sequence is `null`. The result of the formula is the value of the last sequence.
  *
  * The values computed during evaluation are kept per node of the current queue (conformance D2).
+ *
+ * Every sequence is compiled once for every environment into JavaScript closures, so a formula executed for every
+ * candle or element does not interpret the tree again (see {@link compileSequence}). The order of evaluation and the
+ * results are those of the parsing queue.
  */
 export class Evaluator implements IEvaluator {
   evaluate(formula: IParsingResult, context: IContext): EvaluationResult {
-    let last: IValue = Value.success();
+    let last: IValue | undefined;
+    const environment = context.environment;
     for (const sequence of formula.sequences) {
-      let result = this.evaluateSequence(sequence, new Scope(context, undefined, undefined), true);
+      let result = compiled(sequence, environment, true)(context, undefined);
       if (isFailure(result)) {
         if (!suppressErrors(context)) return new EvaluationResult(result, result.raw as IError);
         result = Value.null();
       }
       last = result;
     }
-    return new EvaluationResult(last);
+    return new EvaluationResult(last ?? Value.success());
   }
+}
 
-  /** @internal Evaluates a sequence of the formula or a lambda body. */
-  evaluateSequence(sequence: ISequence, scope: Scope, isFormulaSequence: boolean): IValue {
-    const results = new Map<IExpressionNode, IValue>();
-    const memory = scope.context.memory;
+// Compilation
+//
+// A sequence is compiled in one of two ways, chosen by the same analysis as the order of evaluation:
+//
+// - A **tree**: when the sequence has only side-effect-free functions (apart from an assignment at its root) and no
+//   writes to the memory, every node is a closure that computes its children and then itself. The order of the nodes
+//   cannot change a result then, and the branch of an `IF` with a Boolean condition that is not selected is skipped
+//   (docs/standards/core/functions/IF.md, "Performance").
+// - A **queue**: any other sequence follows the parsing queue (or, when it may skip branches, the selected path) with
+//   the values kept per node, and the writes to the memory are tracked per call, so the writes of the nodes that are
+//   not on the selected path are discarded.
+
+const compiledSequences = new WeakMap<
+  ISequence,
+  { readonly environment: IEnvironment; readonly formulaSequence: boolean; readonly run: SequenceRun }
+>();
+
+function compiled(sequence: ISequence, environment: IEnvironment, formulaSequence: boolean): SequenceRun {
+  const known = compiledSequences.get(sequence);
+  if (known !== undefined && known.environment === environment && known.formulaSequence === formulaSequence) {
+    return known.run;
+  }
+  const run = compileSequence(sequence, environment, formulaSequence);
+  compiledSequences.set(sequence, { environment, formulaSequence, run });
+  return run;
+}
+
+function compileSequence(sequence: ISequence, environment: IEnvironment, formulaSequence: boolean): SequenceRun {
+  const skips = skipsBranches(sequence, environment);
+  const pure = skips || isPureSequence(sequence, environment, { hasIf: false });
+  if (pure && (!writesMemory(sequence.root, environment) || writesOnceOnEveryPath(sequence.root, environment))) {
+    return compileTree(sequence.root, environment, formulaSequence);
+  }
+  return compileQueue(sequence, environment, formulaSequence, skips);
+}
+
+// Tree
+
+function compileTree(node: IExpressionNode, environment: IEnvironment, root: boolean): NodeRun {
+  switch (node.kind) {
+    case ExpressionKind.FunctionCall:
+      return compileTreeCall(node, environment);
+    case ExpressionKind.Lambda:
+      return compileLambda(node, environment);
+    default:
+      return compileLeaf(node, root);
+  }
+}
+
+function compileTreeCall(node: ICallExpression, environment: IEnvironment): NodeRun {
+  const resolved = environment.getFunction(node.name);
+  const children = node.children;
+  // The variable argument of SET, INIT and COND_SET is the variable itself, not its value
+  const reference =
+    resolved !== undefined &&
+    isProcedure(resolved) &&
+    resolved.takesVariable &&
+    children[0]?.kind === ExpressionKind.Variable
+      ? new VariableReference(children[0].scope, children[0].name).toValue()
+      : undefined;
+  const runs = children.map((child, i) =>
+    i === 0 && reference !== undefined ? () => reference : compileTree(child, environment, false),
+  );
+  const invoke = invoker(node, resolved);
+
+  if (node.name === IF_NAME && runs.length === 3) {
+    const [condition, then, otherwise] = runs as [NodeRun, NodeRun, NodeRun];
+    return (context, scope) => {
+      const value = condition(context, scope);
+      // IF(true, then, else) returns then, IF(false, then, else) returns else, unchanged
+      if (value.type.base === TypeNames.Boolean) return (value.raw === true ? then : otherwise)(context, scope);
+      return invoke([value, then(context, scope), otherwise(context, scope)], context);
+    };
+  }
+  switch (runs.length) {
+    case 0:
+      return (context) => invoke([], context);
+    case 1: {
+      const [a] = runs as [NodeRun];
+      return (context, scope) => invoke([a(context, scope)], context);
+    }
+    case 2: {
+      const [a, b] = runs as [NodeRun, NodeRun];
+      return (context, scope) => invoke([a(context, scope), b(context, scope)], context);
+    }
+    case 3: {
+      const [a, b, c] = runs as [NodeRun, NodeRun, NodeRun];
+      return (context, scope) => invoke([a(context, scope), b(context, scope), c(context, scope)], context);
+    }
+    default:
+      return (context, scope) => {
+        const args = new Array<IValue>(runs.length);
+        for (let i = 0; i < runs.length; i++) args[i] = runs[i]!(context, scope);
+        return invoke(args, context);
+      };
+  }
+}
+
+/**
+ * Invokes the function of a call. A function that is not defined when the sequence is compiled is looked up in every
+ * call (it may be added to the environment later); a defined one cannot change (`registerFunction`).
+ */
+function invoker(
+  node: ICallExpression,
+  resolved: IFunction | undefined,
+): (args: IValue[], context: IContext) => IValue {
+  if (resolved !== undefined) return (args, context) => resolved.invoke(args, context);
+  return (args, context) => {
+    const fn = context.environment.getFunction(node.name);
+    if (fn === undefined) {
+      return Value.error(Errors.unknownSymbolError(`Function "${node.name}" is not defined.`), node.key);
+    }
+    return fn.invoke(args, context);
+  };
+}
+
+function compileLeaf(node: IExpressionNode, root: boolean): NodeRun {
+  switch (node.kind) {
+    case ExpressionKind.Value: {
+      const value = node.value;
+      return () => value;
+    }
+    case ExpressionKind.Variable:
+      if (root && node.scope === VariableScope.Context) {
+        const name = node.name;
+        return (context) => readOrDeclare(name, context);
+      }
+      return (context) => readVariable(node, context);
+    case ExpressionKind.Constant: {
+      const name = node.name;
+      return (context) => readConstant(name, context);
+    }
+    case ExpressionKind.Parameter: {
+      const name = node.name;
+      return (_, scope) =>
+        scope?.lookup(name) ?? Value.error(Errors.unknownSymbolError(`Lambda parameter "${name}" has no value.`), name);
+    }
+    default:
+      throw new TypeError(`Unexpected node "${node.key}".`);
+  }
+}
+
+function compileLambda(node: ILambdaExpression, environment: IEnvironment): NodeRun {
+  // The body is compiled when the lambda is first created, so a body that is never reached costs nothing
+  let body: SequenceRun | undefined;
+  return (context, scope) => {
+    body ??= compiled(node.body, environment, false);
+    return Value.delegate(new Lambda(node, body, context, scope), node.key);
+  };
+}
+
+// Queue
+
+/** A node of a queue-compiled sequence; its value is kept in the slot `index` of the values of the sequence. */
+interface QueueNode {
+  readonly node: IExpressionNode;
+  readonly index: number;
+  readonly children: readonly QueueNode[];
+  /** The value of a leaf or a lambda. */
+  readonly leaf: NodeRun | undefined;
+  readonly invoke: ((args: IValue[], context: IContext) => IValue) | undefined;
+  /** The variable argument of SET, INIT and COND_SET. */
+  readonly reference: IValue | undefined;
+}
+
+/**
+ * Writes to the memory of the context (core-1.2) made while a sequence is evaluated: the range of the collected
+ * writes made by every call node, so the writes of the nodes that are not on the selected path can be discarded.
+ */
+class WriteTracker {
+  writes: Map<QueueNode, readonly [number, number]> | undefined;
+
+  constructor(readonly memory: ContextMemory) {}
+}
+
+function compileQueue(
+  sequence: ISequence,
+  environment: IEnvironment,
+  formulaSequence: boolean,
+  skips: boolean,
+): SequenceRun {
+  const nodes = new Map<IExpressionNode, QueueNode>();
+  const build = (node: IExpressionNode): QueueNode => {
+    const known = nodes.get(node);
+    if (known !== undefined) return known;
+    const children = node.children.map(build);
+    let leaf: NodeRun | undefined;
+    let invoke: QueueNode["invoke"];
+    let reference: IValue | undefined;
+    if (node.kind === ExpressionKind.FunctionCall) {
+      const fn = environment.getFunction(node.name);
+      invoke = invoker(node, fn);
+      const first = node.children[0];
+      if (fn !== undefined && isProcedure(fn) && fn.takesVariable && first?.kind === ExpressionKind.Variable) {
+        reference = new VariableReference(first.scope, first.name).toValue();
+      }
+    } else if (node.kind === ExpressionKind.Lambda) {
+      leaf = compileLambda(node, environment);
+    } else {
+      leaf = compileLeaf(node, formulaSequence && node === sequence.root);
+    }
+    const compiledNode: QueueNode = { node, index: nodes.size, children, leaf, invoke, reference };
+    nodes.set(node, compiledNode);
+    return compiledNode;
+  };
+  const root = build(sequence.root);
+  const queue = sequence.queue.map((node) => nodes.get(node) ?? build(node));
+  const count = nodes.size;
+
+  return (context, scope) => {
+    const values = new Array<IValue | undefined>(count);
+    const memory = context.memory;
     const tracker = memory instanceof ContextMemory ? new WriteTracker(memory) : undefined;
     let value: IValue;
-    if (skipsBranches(sequence, scope.context.environment)) {
-      value = this.#evaluateSelected(sequence.root, sequence, results, scope, isFormulaSequence, tracker);
+    if (skips) {
+      value = evaluateSelected(root, values, context, scope, tracker);
     } else {
-      for (const node of sequence.queue) {
-        const declaration = isFormulaSequence && node === sequence.root;
-        results.set(node, this.#evaluateNode(node, results, scope, declaration, tracker));
-      }
-      value = results.get(sequence.root)!;
+      for (const node of queue) values[node.index] = evaluateQueueNode(node, values, context, scope, tracker);
+      value = values[root.index]!;
     }
-    if (tracker?.writes !== undefined) discardUnselectedWrites(sequence.root, results, tracker);
+    if (tracker?.writes !== undefined) discardUnselectedWrites(root, values, tracker);
     return value;
-  }
+  };
+}
 
-  /**
-   * Evaluates a node after its children, top-down, and only the selected branch of an `IF` whose condition is a
-   * Boolean. A condition of another type goes to `IF` with both branches, as in the queue.
-   */
-  #evaluateSelected(
-    node: IExpressionNode,
-    sequence: ISequence,
-    results: Map<IExpressionNode, IValue>,
-    scope: Scope,
-    isFormulaSequence: boolean,
-    tracker: WriteTracker | undefined,
-  ): IValue {
-    const known = results.get(node);
-    if (known !== undefined) return known;
-    if (node.kind === ExpressionKind.FunctionCall && node.name === IF_NAME && node.children.length === 3) {
-      const condition = this.#evaluateSelected(node.children[0]!, sequence, results, scope, isFormulaSequence, tracker);
-      if (condition.type.base === TypeNames.Boolean) {
-        // IF(true, then, else) returns then, IF(false, then, else) returns else, unchanged
-        const selected = node.children[condition.raw === true ? 1 : 2]!;
-        const value = this.#evaluateSelected(selected, sequence, results, scope, isFormulaSequence, tracker);
-        results.set(node, value);
-        return value;
-      }
-    }
-    for (const child of node.children) {
-      this.#evaluateSelected(child, sequence, results, scope, isFormulaSequence, tracker);
-    }
-    const value = this.#evaluateNode(node, results, scope, isFormulaSequence && node === sequence.root, tracker);
-    results.set(node, value);
-    return value;
+function evaluateQueueNode(
+  node: QueueNode,
+  values: (IValue | undefined)[],
+  context: IContext,
+  scope: Scope | undefined,
+  tracker: WriteTracker | undefined,
+): IValue {
+  if (node.leaf !== undefined) return node.leaf(context, scope);
+  const children = node.children;
+  const args = new Array<IValue>(children.length);
+  for (let i = 0; i < children.length; i++) {
+    args[i] = i === 0 && node.reference !== undefined ? node.reference : values[children[i]!.index]!;
   }
+  if (tracker === undefined) return node.invoke!(args, context);
+  const before = tracker.memory.pendingCount;
+  const value = node.invoke!(args, context);
+  const after = tracker.memory.pendingCount;
+  if (after > before) (tracker.writes ??= new Map()).set(node, [before, after]);
+  return value;
+}
 
-  #evaluateNode(
-    node: IExpressionNode,
-    results: ReadonlyMap<IExpressionNode, IValue>,
-    scope: Scope,
-    root: boolean,
-    tracker: WriteTracker | undefined,
-  ): IValue {
-    switch (node.kind) {
-      case ExpressionKind.Value:
-        return node.value;
-      case ExpressionKind.Variable:
-        return root && node.scope === VariableScope.Context
-          ? readOrDeclare(node.name, scope.context)
-          : readVariable(node, scope.context);
-      case ExpressionKind.Constant:
-        return readConstant(node.name, scope.context);
-      case ExpressionKind.Parameter:
-        return (
-          scope.lookup(node.name) ??
-          Value.error(Errors.unknownSymbolError(`Lambda parameter "${node.name}" has no value.`), node.name)
-        );
-      case ExpressionKind.Lambda:
-        return Value.delegate(new Lambda(node, this, scope), node.key);
-      case ExpressionKind.FunctionCall:
-        return call(node, results, scope.context, tracker);
+/**
+ * Evaluates a node after its children, top-down, and only the selected branch of an `IF` whose condition is a
+ * Boolean. A condition of another type goes to `IF` with both branches, as in the queue.
+ */
+function evaluateSelected(
+  node: QueueNode,
+  values: (IValue | undefined)[],
+  context: IContext,
+  scope: Scope | undefined,
+  tracker: WriteTracker | undefined,
+): IValue {
+  const known = values[node.index];
+  if (known !== undefined) return known;
+  const children = node.children;
+  if (node.node.kind === ExpressionKind.FunctionCall && node.node.name === IF_NAME && children.length === 3) {
+    const condition = evaluateSelected(children[0]!, values, context, scope, tracker);
+    if (condition.type.base === TypeNames.Boolean) {
+      const selected = children[condition.raw === true ? 1 : 2]!;
+      const value = evaluateSelected(selected, values, context, scope, tracker);
+      values[node.index] = value;
+      return value;
     }
   }
+  for (const child of children) evaluateSelected(child, values, context, scope, tracker);
+  const value = evaluateQueueNode(node, values, context, scope, tracker);
+  values[node.index] = value;
+  return value;
 }
 
 // Memory writes on the selected path only (docs/core/context.md, "Memory", rule 2)
@@ -155,12 +357,12 @@ const AND_NAME = "AND";
 const OR_NAME = "OR";
 
 function discardUnselectedWrites(
-  root: IExpressionNode,
-  results: ReadonlyMap<IExpressionNode, IValue>,
+  root: QueueNode,
+  values: readonly (IValue | undefined)[],
   tracker: WriteTracker,
 ): void {
-  const selected = new Set<IExpressionNode>();
-  markSelected(root, results, selected);
+  const selected = new Set<QueueNode>();
+  markSelected(root, values, selected);
   for (const [node, [from, to]] of tracker.writes!) {
     if (!selected.has(node)) tracker.memory.discard(from, to);
   }
@@ -171,32 +373,29 @@ function discardUnselectedWrites(
  * not a Boolean, because `IF` then selects no branch), the arguments of `AND` / `OR` up to the deciding one, and
  * every child of the other nodes.
  */
-function markSelected(
-  node: IExpressionNode,
-  results: ReadonlyMap<IExpressionNode, IValue>,
-  selected: Set<IExpressionNode>,
-): void {
+function markSelected(node: QueueNode, values: readonly (IValue | undefined)[], selected: Set<QueueNode>): void {
   selected.add(node);
-  if (node.kind !== ExpressionKind.FunctionCall) return;
+  const expression = node.node;
+  if (expression.kind !== ExpressionKind.FunctionCall) return;
   const children = node.children;
-  if (node.name === IF_NAME && children.length === 3) {
-    markSelected(children[0]!, results, selected);
-    const condition = results.get(children[0]!);
+  if (expression.name === IF_NAME && children.length === 3) {
+    markSelected(children[0]!, values, selected);
+    const condition = values[children[0]!.index];
     if (condition?.type.base === TypeNames.Boolean) {
-      markSelected(children[condition.raw === true ? 1 : 2]!, results, selected);
+      markSelected(children[condition.raw === true ? 1 : 2]!, values, selected);
     }
     return;
   }
-  if ((node.name === AND_NAME || node.name === OR_NAME) && children.length >= 2) {
-    const deciding = node.name === OR_NAME;
+  if ((expression.name === AND_NAME || expression.name === OR_NAME) && children.length >= 2) {
+    const deciding = expression.name === OR_NAME;
     for (const child of children) {
-      markSelected(child, results, selected);
-      const value = results.get(child);
+      markSelected(child, values, selected);
+      const value = values[child.index];
       if (value?.type.base === TypeNames.Boolean && value.raw === deciding) return;
     }
     return;
   }
-  for (const child of children) markSelected(child, results, selected);
+  for (const child of children) markSelected(child, values, selected);
 }
 
 // Skipping the branch of IF that is not selected (an optimization with the same result)
@@ -208,29 +407,26 @@ function markSelected(
 
 const IF_NAME = "IF";
 
-const branchAnalyses = new WeakMap<ISequence, { readonly environment: IEnvironment; readonly skips: boolean }>();
-
 /**
  * Whether the sequence has an `IF` and only side-effect-free functions, apart from an assignment at its root
- * (e.g. `$x = IF(...)`). The result is stored for every sequence and environment.
+ * (e.g. `$x = IF(...)`).
  */
 function skipsBranches(sequence: ISequence, environment: IEnvironment): boolean {
-  const known = branchAnalyses.get(sequence);
-  if (known?.environment === environment) return known.skips;
   const state = { hasIf: false };
+  return isPureSequence(sequence, environment, state) && state.hasIf;
+}
+
+/** Whether the sequence has only side-effect-free functions, apart from an assignment at its root. */
+function isPureSequence(sequence: ISequence, environment: IEnvironment, state: { hasIf: boolean }): boolean {
   const root = sequence.root;
   const rootFunction = root.kind === ExpressionKind.FunctionCall ? environment.getFunction(root.name) : undefined;
-  const pure =
-    root.kind === ExpressionKind.FunctionCall &&
+  return root.kind === ExpressionKind.FunctionCall &&
     rootFunction !== undefined &&
     isProcedure(rootFunction) &&
     rootFunction.takesVariable &&
     root.children[0]?.kind === ExpressionKind.Variable
-      ? root.children.slice(1).every((child) => isSideEffectFree(child, environment, state))
-      : isSideEffectFree(root, environment, state);
-  const skips = pure && state.hasIf;
-  branchAnalyses.set(sequence, { environment, skips });
-  return skips;
+    ? root.children.slice(1).every((child) => isSideEffectFree(child, environment, state))
+    : isSideEffectFree(root, environment, state);
 }
 
 function isSideEffectFree(node: IExpressionNode, environment: IEnvironment, state: { hasIf: boolean }): boolean {
@@ -259,6 +455,43 @@ function isSideEffectFree(node: IExpressionNode, environment: IEnvironment, stat
   }
 }
 
+/**
+ * Whether a side-effect-free tree (also the bodies of its lambdas) calls a procedure that writes to the memory
+ * (`STORE`, `CLEAR`). Only these writes can happen in it, so without them nothing has to be tracked.
+ */
+function writesMemory(node: IExpressionNode, environment: IEnvironment): boolean {
+  switch (node.kind) {
+    case ExpressionKind.Lambda:
+      return writesMemory(node.body.root, environment);
+    case ExpressionKind.FunctionCall: {
+      const fn = environment.getFunction(node.name);
+      if (fn instanceof Procedure && fn.writesMemoryOnly) return true;
+      return node.children.some((child) => writesMemory(child, environment));
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether a side-effect-free tree has one call that writes to the memory (also in the body of a lambda) and no `IF`,
+ * `AND` or `OR` outside of the lambdas, e.g. `STORE("sum", $sum)`. Its writes are then never discarded, and there are
+ * no other writes to order them with (`RECALL` reads only the memory of the previous iterations), so it can be
+ * evaluated as a tree.
+ */
+function writesOnceOnEveryPath(root: IExpressionNode, environment: IEnvironment): boolean {
+  let writes = 0;
+  const count = (node: IExpressionNode, inLambda: boolean): boolean => {
+    if (node.kind === ExpressionKind.Lambda) return count(node.body.root, true);
+    if (node.kind !== ExpressionKind.FunctionCall) return true;
+    if (!inLambda && (node.name === IF_NAME || node.name === AND_NAME || node.name === OR_NAME)) return false;
+    const fn = environment.getFunction(node.name);
+    if (fn instanceof Procedure && fn.writesMemoryOnly) writes++;
+    return node.children.every((child) => count(child, inLambda));
+  };
+  return count(root, false) && writes === 1;
+}
+
 function takesDelegate(fn: FlFunction, position: number): boolean {
   return fn.overloads.some((overload) => {
     const template = overload.template;
@@ -273,31 +506,6 @@ function isKnownDelegate(node: IExpressionNode, environment: IEnvironment): bool
   if (node.kind !== ExpressionKind.Constant) return false;
   const fn = environment.getFunction(node.name);
   return fn === undefined || (fn instanceof FlFunction && fn.sideEffectFree);
-}
-
-function call(
-  node: ICallExpression,
-  results: ReadonlyMap<IExpressionNode, IValue>,
-  context: IContext,
-  tracker: WriteTracker | undefined,
-): IValue {
-  const fn = context.environment.getFunction(node.name);
-  if (fn === undefined) {
-    return Value.error(Errors.unknownSymbolError(`Function "${node.name}" is not defined.`), node.key);
-  }
-  const takesVariable = isProcedure(fn) && fn.takesVariable;
-  const args = node.children.map((child, i) =>
-    // The variable argument of SET, INIT and COND_SET is the variable itself, not its value
-    i === 0 && takesVariable && child.kind === ExpressionKind.Variable
-      ? new VariableReference(child.scope, child.name).toValue()
-      : results.get(child)!,
-  );
-  if (tracker === undefined) return fn.invoke(args, context);
-  const before = tracker.memory.pendingCount;
-  const value = fn.invoke(args, context);
-  const after = tracker.memory.pendingCount;
-  if (after > before) (tracker.writes ??= new Map()).set(node, [before, after]);
-  return value;
 }
 
 // Reading variables (docs/semantics/evaluation.md, "Direct extraction")
@@ -358,8 +566,9 @@ export class Lambda implements ILambda {
   /** @internal */
   constructor(
     private readonly node: ILambdaExpression,
-    private readonly evaluator: Evaluator,
-    private readonly scope: Scope,
+    private readonly body: SequenceRun,
+    private readonly context: IContext,
+    private readonly scope: Scope | undefined,
   ) {}
 
   get name(): string {
@@ -412,14 +621,10 @@ export class Lambda implements ILambda {
         this.name,
       );
     }
-    const bindings = new Map(this.parameters.map((name, i) => [name, parameters[i]!] as const));
     invocationDepth++;
     try {
-      return this.evaluator.evaluateSequence(
-        this.node.body,
-        new Scope(this.scope.context, bindings, this.scope),
-        false,
-      );
+      // A copy: a lambda created in the body keeps the scope, and the caller may reuse its array of arguments
+      return this.body(this.context, new Scope(this.parameters, parameters.slice(), this.scope));
     } catch (error) {
       // A small stack (e.g. a worker) could overflow before the limit: an Error is still better than an exception
       if (error instanceof RangeError) {

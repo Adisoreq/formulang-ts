@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // The samples are separate projects with their own tooling
-  { ignores: ["dist/**", "coverage/**", "docs/api/**", "samples/**", "node_modules/**"] },
+  { ignores: ["dist/**", "coverage/**", "docs/api/**", "samples/**", "node_modules/**", "bench/.out/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

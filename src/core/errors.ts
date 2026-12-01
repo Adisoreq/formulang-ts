@@ -19,8 +19,15 @@ export const ErrorCode = {
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 /** Factory of the errors of the Core standard. Codes and names are copied from the standard. */
+const SUCCESS_MESSAGE = "Operation completed successfully.";
+// Errors are immutable, so the SUCCESS returned by every procedure is one instance
+let successError: FlError | undefined;
+
 export const Errors = {
-  success: (message = "Operation completed successfully.") => new FlError(ErrorCode.Success, "SUCCESS", message),
+  success: (message = SUCCESS_MESSAGE) =>
+    message === SUCCESS_MESSAGE
+      ? (successError ??= new FlError(ErrorCode.Success, "SUCCESS", message))
+      : new FlError(ErrorCode.Success, "SUCCESS", message),
   customError: (message = "Custom error.") => new FlError(ErrorCode.CustomError, "CUSTOM_ERROR", message),
   syntaxError: (message = "Syntax error.") => new FlError(ErrorCode.SyntaxError, "SYNTAX_ERROR", message),
   operationError: (message = "Operation error.") => new FlError(ErrorCode.OperationError, "OPERATION_ERROR", message),
