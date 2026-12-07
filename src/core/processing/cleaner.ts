@@ -209,6 +209,18 @@ export class CleanUpPositions {
     const last = positions.at(-1)!;
     return { line: last.line, column: last.column + 1 };
   }
+
+  /**
+   * Whether the character at `column` of the cleaned `line` directly follows the character before it in the original
+   * formula: the clean-up removed no white space or comment between them.
+   */
+  follows(line: number, column: number): boolean {
+    const positions = this.lines[line - 1];
+    const previous = positions?.[column - 2];
+    const current = positions?.[column - 1];
+    if (previous === undefined || current === undefined) return false;
+    return previous.line === current.line && current.column - previous.column <= 1;
+  }
 }
 
 /**

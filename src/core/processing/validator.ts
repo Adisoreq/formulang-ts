@@ -7,6 +7,7 @@ import { TypeNames } from "../primitives/types.js";
 import { SerializationVariables } from "../serialization/serializer.js";
 import { CoreStandard } from "../standards/core-standard.js";
 import { EnvironmentConstants, EnvironmentVariables } from "../structures/context-variables.js";
+import type { EnvironmentCheck } from "../structures/environment.js";
 import { displayCharacter, isTextCharacter, isValidSymbol } from "../utils/chars.js";
 import { ValidationResult } from "./results.js";
 
@@ -86,6 +87,9 @@ function checkEnvironment(environment: IEnvironment, errors: IError[]): void {
   checkVariable(environment, SerializationVariables.splitObject, TypeNames.Boolean, errors);
   checkVariable(environment, SerializationVariables.includeObjectClass, TypeNames.Boolean, errors);
   checkWholeNumberVariable(environment, SerializationVariables.maxArrayPreview, errors);
+  // The checks of the extension standards (Environment.registerEnvironmentCheck)
+  const checks = (environment as { readonly environmentChecks?: readonly EnvironmentCheck[] }).environmentChecks;
+  for (const check of checks ?? []) check(environment, (error) => errors.push(error));
 }
 
 function checkBooleanConstant(environment: IEnvironment, name: string, expected: boolean, errors: IError[]): void {

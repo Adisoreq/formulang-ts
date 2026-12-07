@@ -1,7 +1,9 @@
-import type { IFunction } from "../../abstractions/functions.js";
-import type { IValue } from "../../abstractions/primitives.js";
+import type { IFunction, IFunctionOverload } from "../../abstractions/functions.js";
+import type { IError, IValue } from "../../abstractions/primitives.js";
+import type { IExpressionNode } from "../../abstractions/processing.js";
 import { ContainerType } from "../../abstractions/primitives.js";
 import type { IEnvironment, IStandard } from "../../abstractions/structures.js";
+import { FlFunction, Procedure, isProcedure } from "../functions/function.js";
 import { FlObject } from "../primitives/object.js";
 import type { MetadataChecker } from "../processing/warnings.js";
 import { TypeNames } from "../primitives/types.js";
@@ -30,6 +32,10 @@ export class Environment extends FlObject implements IEnvironment {
   readonly #extendedTypes: string[] = [];
   readonly #typeTree = new AbstractTree<string>(TypeNames.Object, TypeNames.Object);
   readonly #functions = new Map<string, IFunction>();
+  #functionsRevision = 0;
+  readonly #syntax = new Set<string>();
+  readonly #environmentChecks: EnvironmentCheck[] = [];
+  readonly #warningChecks: WarningCheck[] = [];
 
   protected constructor() {
     super();
@@ -140,6 +146,85 @@ export class Environment extends FlObject implements IEnvironment {
   registerFunction(fn: IFunction): void {
     if (this.#functions.has(fn.name)) throw new Error(`Function "${fn.name}" is already defined.`);
     this.#functions.set(fn.name, fn);
+    this.#functionsRevision++;
+  }
+
+  /**
+   * Adds overloads to a function of this environment, e.g. the overloads that an extension standard adds to a function
+   * of a standard it requires (docs/standards/README.md, "Overloads added by extension standards"). They are checked
+   * after the overloads the function has, so they only match arguments that matched no overload before. The
+   * function is replaced in this environment only; other environments keep theirs.
+   *
+   * Formulas prepared before are prepared again for their next execution ({@link functionsRevision}).
+   *
+   * @returns The function before the overloads were added.
+   * @throws {Error} if the function is not defined, or is not a {@link FlFunction}.
+   */
+  extendFunction(name: string, overloads: readonly IFunctionOverload[]): IFunction {
+    const original = this.#functions.get(name);
+    if (!(original instanceof FlFunction)) {
+      throw new Error(
+        original === undefined
+          ? `Function "${name}" is not defined.`
+          : `Function "${name}" cannot be extended: it is not a FlFunction.`,
+      );
+    }
+    const all = [...original.overloads, ...overloads];
+    const extended =
+      original instanceof Procedure && isProcedure(original)
+        ? new Procedure(
+            name,
+            {
+              parameterCount: original.parameterCount,
+              takesVariable: original.takesVariable,
+              writesMemoryOnly: original.writesMemoryOnly,
+            },
+            all,
+          )
+        : new FlFunction(name, all, original.functionType, { sideEffectFree: original.sideEffectFree });
+    this.#functions.set(name, extended);
+    this.#functionsRevision++;
+    return original;
+  }
+
+  /** Changes every time a function is registered or extended. */
+  get functionsRevision(): number {
+    return this.#functionsRevision;
+  }
+
+  /**
+   * Enables a syntax added by an extension standard (`SyntaxFeature`), e.g. the unit literals of Units. Done by the
+   * registration of the standard.
+   */
+  enableSyntax(feature: string): void {
+    this.#syntax.add(feature);
+  }
+
+  hasSyntax(feature: string): boolean {
+    return this.#syntax.has(feature);
+  }
+
+  /**
+   * Adds a check of the environment of an extension standard (e.g. the `CUSTOM_UNITS` of Units) to the Core
+   * environment checks of the validation (docs/standards/core/semantics/validation.md#environment-checks).
+   */
+  registerEnvironmentCheck(check: EnvironmentCheck): void {
+    this.#environmentChecks.push(check);
+  }
+
+  /** The checks added by {@link registerEnvironmentCheck}, in their order. */
+  get environmentChecks(): readonly EnvironmentCheck[] {
+    return this.#environmentChecks;
+  }
+
+  /** Adds a warning of an extension standard (e.g. `QUANTITY_EQUALITY` of Units), checked for every sequence. */
+  registerWarningCheck(check: WarningCheck): void {
+    this.#warningChecks.push(check);
+  }
+
+  /** The checks added by {@link registerWarningCheck}, in their order. */
+  get warningChecks(): readonly WarningCheck[] {
+    return this.#warningChecks;
   }
 
   /**
@@ -171,6 +256,19 @@ export class Environment extends FlObject implements IEnvironment {
     return this.#metadataCheckers.get(key);
   }
 }
+
+/** Checks the environment and reports every problem as an `ENVIRONMENT_ERROR` (see `Errors.environmentError`). */
+export type EnvironmentCheck = (environment: IEnvironment, report: (error: IError) => void) => void;
+
+/**
+ * Checks the expression tree of a sequence and reports warnings of an extension standard. `report` adds a warning
+ * with the position of the sequence (like the Core warnings).
+ */
+export type WarningCheck = (
+  root: IExpressionNode,
+  report: (code: string, message: string) => void,
+  environment: IEnvironment,
+) => void;
 
 /** A `NOW` value: Unix time in milliseconds. */
 export function nowValue(unixTimeMilliseconds: number): IValue {

@@ -1,7 +1,7 @@
 {
   "name": "formulang-ts",
-  "version": "1.3.0",
-  "description": "Modular TypeScript implementation of the FormuLang formula language standard (Core 1.3, Stock 1.3).",
+  "version": "1.4.0",
+  "description": "Modular TypeScript implementation of the FormuLang formula language standard (Core 1.3, Stock 1.3, Algebra 1.0, Units 1.0).",
   "keywords": [
     "formulang",
     "formula",
@@ -19,7 +19,13 @@
     "strategies",
     "formula-language",
     "time",
-    "unicode"
+    "unicode",
+    "linear-algebra",
+    "matrix",
+    "vector",
+    "units",
+    "units-of-measure",
+    "unit-conversion"
   ],
   "author": "Adrian Piznal",
   "license": "MIT",
@@ -72,6 +78,26 @@
       "require": {
         "types": "./dist/stock/index.d.cts",
         "default": "./dist/stock/index.cjs"
+      }
+    },
+    "./algebra": {
+      "import": {
+        "types": "./dist/algebra/index.d.ts",
+        "default": "./dist/algebra/index.js"
+      },
+      "require": {
+        "types": "./dist/algebra/index.d.cts",
+        "default": "./dist/algebra/index.cjs"
+      }
+    },
+    "./units": {
+      "import": {
+        "types": "./dist/units/index.d.ts",
+        "default": "./dist/units/index.js"
+      },
+      "require": {
+        "types": "./dist/units/index.d.cts",
+        "default": "./dist/units/index.cjs"
       }
     },
     "./package.json": "./package.json"

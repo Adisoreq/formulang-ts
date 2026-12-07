@@ -24,8 +24,30 @@ export class ArgumentTemplate implements IArgumentTemplate {
     readonly multiple: boolean,
     readonly optional: boolean,
     readonly nullable: boolean,
+    readonly alternatives: readonly IType[] = [],
   ) {
     Object.freeze(this);
+  }
+
+  /**
+   * An argument of one of several types, e.g. `ArgumentTemplate.oneOf("a", [Types.of("Object", "Units.Quantity"),
+   * Types.Number, Types.Text], { nullable: true })` for `a <Units.Quantity | Number | Text | Null>`.
+   *
+   * @throws {RangeError} if no type is given.
+   */
+  static oneOf(name: string, types: readonly IType[], options: ArgumentTemplateOptions = {}): ArgumentTemplate {
+    const [type, ...alternatives] = types;
+    if (type === undefined) throw new RangeError("An argument template needs a type.");
+    return new ArgumentTemplate(
+      name,
+      type,
+      undefined,
+      false,
+      options.multiple ?? false,
+      options.optional ?? false,
+      options.nullable ?? false,
+      Object.freeze([...alternatives]),
+    );
   }
 
   /** An argument of the type, e.g. `ArgumentTemplate.of("a", Types.Number)`. */
@@ -78,7 +100,7 @@ export class ArgumentTemplate implements IArgumentTemplate {
       ? "Any"
       : this.elementType !== undefined
         ? `Array<${this.elementType.base}${orNull}>`
-        : `${this.type.extended ?? this.type.base}${orNull}`;
+        : `${[this.type, ...this.alternatives].map((t) => t.extended ?? t.base).join(" | ")}${orNull}`;
     return `${this.multiple ? "..." : ""}${this.name}${this.optional ? "?" : ""} <${type}>`;
   }
 }
@@ -136,8 +158,11 @@ export function matchesTemplate(value: IValue, template: IArgumentTemplate, envi
     );
   }
   if (nullable && value.type.base === TypeNames.Null) return true;
-  const valueType = value.type;
-  const templateType = template.type;
+  if (matchesType(value.type, template.type, environment)) return true;
+  return template.alternatives?.some((type) => matchesType(value.type, type, environment)) ?? false;
+}
+
+function matchesType(valueType: IType, templateType: IType, environment: IEnvironment): boolean {
   // Without an extended type the base types must match: every extended type derives from Object
   if (!templateType.hasExtension()) return valueType.base === templateType.base;
   // With an extended type: the same extended type or a type derived from it
@@ -190,6 +215,7 @@ export function templatesMatcher(templates: readonly IArgumentTemplate[]): Templ
       !t.multiple &&
       !t.optional &&
       t.elementType === undefined &&
+      t.alternatives.length === 0 &&
       (t.anyType || !t.type.hasExtension()),
   );
   if (!simple) return (values, environment) => matchesTemplates(values, templates, environment);

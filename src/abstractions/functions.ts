@@ -25,6 +25,11 @@ export interface IArgumentTemplate {
    * a collection template (since `core-1.3`, docs/standards/core/README.md, "Missing values"). `false` if not given.
    */
   readonly nullable?: boolean;
+  /**
+   * Other types the argument may have besides {@link type}: the several base types of a collection template, e.g.
+   * `Object, Number, Text, Null` with the extended type `Units.Quantity` of `COMPATIBLE`. Empty if not given.
+   */
+  readonly alternatives?: readonly IType[];
   /** `...name? <Type>` */
   toString(): string;
 }

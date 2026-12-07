@@ -252,7 +252,10 @@ class SequenceParser {
       case TokenType.Number: {
         const number = NumberValidator.parse(token.value);
         if (number === undefined) throw new ParseError(`Invalid number literal "${token.value}".`);
-        return new LiteralNode(Value.number(number, token.value), token.value);
+        const literal = new LiteralNode(Value.number(number, token.value), token.value);
+        // A unit literal of Units is a call of QTY (docs/standards/units/README.md#unit-literals)
+        if (token.unit === undefined) return literal;
+        return new CallNode(UNIT_LITERAL_FUNCTION, [literal, textLiteral(token.unit)], token.value + token.unit);
       }
       case TokenType.Identifier:
         return this.parseIdentifier(token.value);
@@ -484,8 +487,32 @@ export class Parser implements IParser {
       }));
       return new ParsingResult(sequences, undefined, starts);
     } catch (error) {
-      if (error instanceof ParseError) return ParsingResult.failed(Errors.syntaxError(error.message));
-      throw error;
+      if (!(error instanceof ParseError)) throw error;
+      return ParsingResult.failed(Errors.syntaxError(unitLiteralMessage(tokens) ?? error.message));
     }
   }
+}
+
+/** The function that a unit literal calls (Units). */
+const UNIT_LITERAL_FUNCTION = "QTY";
+
+/**
+ * The message of a syntax error of a formula with a number directly followed by a letter (`250cm`), which is a unit
+ * literal of Units (docs/standards/core/semantics/warnings.md#messages-of-the-parsing-errors). A tokenization with
+ * unit suffixes makes them one token, so the pair exists only without Units. A hexadecimal number has no unit.
+ */
+function unitLiteralMessage(tokens: readonly IToken[]): string | undefined {
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const number = tokens[i]!;
+    const letters = tokens[i + 1]!;
+    if (number.type !== TokenType.Number || letters.type !== TokenType.Identifier) continue;
+    if (number.line === undefined || number.column === undefined || letters.column === undefined) continue;
+    if (letters.line !== number.line || letters.column !== number.column + number.value.length) continue;
+    if (/^0[xX]/.test(number.value)) continue;
+    return (
+      `"${number.value}${letters.value}" at line ${number.line} is a number with a unit, which requires the ` +
+      `"units-1.0" standard. Otherwise, put an operator between "${number.value}" and "${letters.value}".`
+    );
+  }
+  return undefined;
 }

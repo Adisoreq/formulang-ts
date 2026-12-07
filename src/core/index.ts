@@ -16,6 +16,7 @@ export {
   isProcedure,
   type FunctionImplementation,
   type FunctionOptions,
+  type OverloadGuard,
   type ProcedureOptions,
 } from "./functions/function.js";
 
@@ -76,7 +77,7 @@ export {
 } from "./model/parameters.js";
 
 // Structures
-export { Environment } from "./structures/environment.js";
+export { Environment, type EnvironmentCheck, type WarningCheck } from "./structures/environment.js";
 export { Context, IterationContext, TimeContext, type IterationState } from "./structures/context.js";
 export { ContextMemory } from "./structures/memory.js";
 export { Standard, StandardVersion, standardIdentifier, type StandardDefinition } from "./structures/standard.js";

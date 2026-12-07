@@ -200,6 +200,16 @@ const DEFAULT_EXAMPLES: Example[] = withFormulas<Example>("default", [
     name: "Missing values",
     description: "Core 1.3: comparisons and arithmetic with null, GET with a fallback, APPEND, PUT, ENTRIES and MERGE.",
   },
+  {
+    id: "vectors",
+    name: "Vectors and matrices",
+    description: "Algebra 1.0: element-wise arithmetic of arrays, DOT, NORM, MATMUL, DET and SOLVE.",
+  },
+  {
+    id: "units",
+    name: "Units of measure",
+    description: "Units 1.0: unit literals, conversions, a speed from a distance and a time, temperatures and EQUIV.",
+  },
 ]);
 
 const ITERATION_EXAMPLES: Example[] = withFormulas<Example>("iteration", [

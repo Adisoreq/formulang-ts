@@ -92,9 +92,14 @@ export class CallNode extends ExpressionNode implements ICallExpression {
   readonly key: string;
   readonly #arguments: readonly IExpressionNode[];
 
+  /**
+   * @param literal The literal the call was written as (`250cm` for `QTY(250, "cm")`), see
+   * {@link ICallExpression.literal}.
+   */
   constructor(
     readonly name: string,
     args: readonly IExpressionNode[],
+    readonly literal?: string,
   ) {
     super();
     this.#arguments = Object.freeze([...args]);

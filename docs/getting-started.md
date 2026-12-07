@@ -259,6 +259,27 @@ strategy.signals;   // [0, 0, 0, 1, 1]
 
 The Stock, Indicator, Pattern and Strategy contexts and `StockExecutor` (`executeIndicator`, `executePattern`, `executePatternSeries`, `executeStrategy`) follow the [Stock standard](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/stock/README.md).
 
+## The Algebra and Units extensions
+
+```ts
+import { Environment, Executor, Value } from "formulang-ts";
+import { registerAlgebra } from "formulang-ts/algebra";
+import { registerUnits } from "formulang-ts/units";
+
+const environment = Environment.create();
+registerAlgebra(environment);   // element-wise + - * /, ZEROS, DOT, MATMUL, DET, INVERSE, SOLVE, ..., algebra-1.0
+registerUnits(environment);     // Units.Quantity, 250cm, QTY, CONVERT, EQUIV, CUSTOM_UNITS, ..., units-1.0
+
+const executor = Executor.create();
+executor.execute("SOLVE([[2, 1], [1, 3]], [3, 5])", environment).toString();   // "[0.8, 1.4]"
+executor.execute("$time = 1h + 30min\n120km / $time", environment).toString(); // '{ value: 80, unit: "km/h" }'
+
+// Units of the host application: an Array of Objects in the environment constant CUSTOM_UNITS
+environment.setConstant("CUSTOM_UNITS", Value.array([/* { symbol: "EUR" }, { symbol: "PLN", unit: "EUR", factor: 0.23 } */]));
+```
+
+Both standards add overloads to the Core functions only for arguments that matched no overload before, so a formula that gives a value without them gives the same value with them. A unit literal (`250cm`) is read only in an environment with Units; without it, it is a `SYNTAX_ERROR` whose message names `units-1.0`. With the facade, pass the registration functions to `createEngine({ extensions: [registerAlgebra, registerUnits] })`; JavaScript objects in `constants: { CUSTOM_UNITS: [...] }` are converted.
+
 ## Samples
 
 The samples in [samples/](../samples) are separate projects, each with its own `package.json`, dependencies and scripts. They use the built package (`"formulang-ts": "file:../.."`), like applications that install it from npm, so build the library before installing them:

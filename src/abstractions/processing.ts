@@ -55,6 +55,12 @@ export interface IToken {
   readonly line?: number | undefined;
   /** Column of the first character of the token (from 1), if the tokenizer records positions. */
   readonly column?: number | undefined;
+  /**
+   * The unit suffix of a **Number** token, e.g. `cm` of `250cm` (a unit literal of the Units standard,
+   * docs/standards/units/README.md#unit-literals); `undefined` for a number without a suffix. {@link value} is the
+   * number part.
+   */
+  readonly unit?: string | undefined;
 }
 
 /** Codes of the warnings of the Core standard (docs/standards/core/semantics/warnings.md, since `core-1.2`). */
@@ -69,6 +75,16 @@ export const WarningCode = {
   MetadataContext: "METADATA_CONTEXT",
 } as const;
 export type WarningCode = (typeof WarningCode)[keyof typeof WarningCode];
+
+/**
+ * Syntax added by extension standards (docs/standards/README.md, "Syntax added by extension standards"), enabled in an
+ * environment by the registration of the standard (`IEnvironment.hasSyntax`).
+ */
+export const SyntaxFeature = {
+  /** Unit literals of Units: `250cm` is `QTY(250, "cm")` (docs/standards/units/README.md#unit-literals). */
+  unitLiterals: "unitLiterals",
+} as const;
+export type SyntaxFeature = (typeof SyntaxFeature)[keyof typeof SyntaxFeature];
 
 /**
  * A message about a formula that is valid, but probably not what the author meant. A warning never changes the
@@ -112,8 +128,23 @@ export interface ITokenizationResult extends IOperationResult {
   readonly tokens: readonly IToken[];
 }
 
+/** Options of one tokenization. Every option has a default, so `{}` is valid. */
+export interface TokenizationOptions {
+  /**
+   * A decimal number directly followed by a letter opens a unit suffix (the unit literals of the Units standard,
+   * docs/standards/units/README.md#unit-literals) instead of an Identifier token. `false` by default.
+   */
+  readonly unitSuffixes?: boolean;
+  /**
+   * Whether the character at the line and the column (from 1) of the tokenized text directly follows the character
+   * before it in the original formula, i.e. the clean-up removed no white space or comment between them. Used for the
+   * `/` and `^` of a unit suffix. Every character follows the previous one by default.
+   */
+  readonly follows?: (line: number, column: number) => boolean;
+}
+
 export interface ITokenizer {
-  tokenize(expression: string): ITokenizationResult;
+  tokenize(expression: string, options?: TokenizationOptions): ITokenizationResult;
 }
 
 // Stage 4: parsing
@@ -152,6 +183,11 @@ export interface ICallExpression extends ExpressionNodeBase {
   readonly kind: typeof ExpressionKind.FunctionCall;
   /** Name of the called function or procedure. */
   readonly name: string;
+  /**
+   * The literal that the call was written as, if the parser translated a literal into the call: e.g. `250cm` for
+   * `QTY(250, "cm")` (the unit literals of Units). `undefined` for a call written as a call or an operator.
+   */
+  readonly literal?: string | undefined;
 }
 
 export interface ILambdaExpression extends ExpressionNodeBase {

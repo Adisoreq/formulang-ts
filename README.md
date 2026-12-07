@@ -6,7 +6,6 @@
 
 ![GitHub License](https://img.shields.io/github/license/Adisoreq/formulang-ts)
 [![npm](https://img.shields.io/npm/v/formulang-ts?label=npm)](https://www.npmjs.com/package/formulang-ts)
-[![Standards](https://img.shields.io/badge/standards-core--1.3%20%C2%B7%20stock--1.3-2fbf71)](docs/conformance.md)
 
 [**Documentation**](docs/README.md) · [**Getting started**](docs/getting-started.md) · [**Changelog**](CHANGELOG.md)
 
@@ -46,19 +45,22 @@ else console.log(result.error.toString());  // e.g. [UNKNOWN_SYMBOL_ERROR (5)] V
 ## Features
 
 - **Core 1.3** and **Stock 1.3** standards (backward compatible with 1.0, 1.1 and 1.2): all Core functions and procedures, lambdas and delegate calls (`$f(x)`), objects, scoped comments, Unicode texts, `FORMAT`, the time and statistical functions and `NOW`, the Iteration and Time Contexts with `HISTORY` and the memory (`STORE`, `RECALL`, `CLEAR`), metadata blocks `<@ { ... } @>`, warnings, prepared formulas and resumed iterations, missing values (`null > 1` is `false`, `null + 1` is `null`) and the array and object functions that return a copy (`APPEND`, `INSERT`, `PUT`, `REMOVE`, `VALUES`, `ENTRIES`, `FROM_ENTRIES`, `GET` with a fallback); the Stock context types, the formula registry of indicators and patterns, other timeframes (`LOAD_CANDLES`), signal objects, the series functions (`CROSSOVER`, `HIGHEST`, `BARS_SINCE`, ...), `SCORE` and `SIGNAL_SCORE`.
-- **Modular**: one package with separate entry points – `formulang-ts`, `formulang-ts/abstractions` and `formulang-ts/stock` – each as an ES module and as CommonJS, with type declarations and no runtime dependencies.
+- **Algebra 1.0** and **Units 1.0** extension standards: vectors and matrices as plain arrays (`[1, 2] * [3, 4]`, `MATMUL`, `DET`, `INVERSE`, `SOLVE`), and quantities with units of measure (`250cm + 5m` is `750cm`, `100km / 2h` is `50km/h`, `CONVERT(20C, "F")`), with temperatures and the custom units of the host application.
+- **Modular**: one package with separate entry points – `formulang-ts`, `formulang-ts/abstractions`, `formulang-ts/stock`, `formulang-ts/algebra` and `formulang-ts/units` – each as an ES module and as CommonJS, with type declarations and no runtime dependencies.
 - **Two levels of API**: a facade working with plain JavaScript values (`evaluate`, `createEngine`), and the pipeline API following the architecture of [FormuLang.NET](https://github.com/Adisoreq/formulang-dotnet) (environments, contexts, replaceable stages, typed function overloads).
 - **Errors are values**: a formula never throws; every problem is a FormuLang Error with a code from the standard, and validation reports every problem at once.
 - **Same results as the reference implementation**: the test cases of FormuLang.NET and the language-independent conformance tests of the standard are the tests of this library, and both implementations give identical outputs (see [Conformance](docs/conformance.md)).
 
 ## Installation
 
-The library is one package on [npm](https://www.npmjs.com/package/formulang-ts), with three entry points and no runtime dependencies:
+The library is one package on [npm](https://www.npmjs.com/package/formulang-ts), with five entry points and no runtime dependencies:
 
 | Import | Content |
 | :----- | :------ |
 | `formulang-ts` | Core standard, execution pipeline, JavaScript facade |
 | `formulang-ts/stock` | Stock extension standard: candles, indicators, patterns, strategies |
+| `formulang-ts/algebra` | Algebra extension standard: vectors and matrices |
+| `formulang-ts/units` | Units extension standard: quantities with units of measure |
 | `formulang-ts/abstractions` | Interfaces shared by every module |
 
 ### 1. Check the requirements
@@ -105,11 +107,23 @@ const registry = registerStock(environment).registry;   // LOAD_INDICATOR, CROSS
 registry.indicators.add("SMA", "WINDOW(SOURCE, PARAMETERS.period, AVG)", { period: 20 });
 ```
 
+### 5. Add Algebra and Units (optional)
+
+```ts
+import { createEngine } from "formulang-ts";
+import { registerAlgebra } from "formulang-ts/algebra";
+import { registerUnits } from "formulang-ts/units";
+
+const engine = createEngine({ extensions: [registerAlgebra, registerUnits] });
+engine.evaluate("DET([[1, 2], [3, 4]])").value;     // -2
+engine.evaluate('CONVERT(120km / 1.5h, "m/s")').text;  // { value: 22.22222222222222, unit: "m/s" }
+```
+
 The next steps (contexts, iterations over candles, your own functions) are in [Getting started](docs/getting-started.md).
 
 ## Project status
 
-The library implements the standards **Core 1.3** and **Stock 1.3**, backward compatible with **Core 1.0** - **Core 1.2** and **Stock 1.0** - **Stock 1.2**. From version `1.0.0` on it follows [Semantic Versioning](https://semver.org): changes within the `1.x` versions are backward compatible. See [Conformance](docs/conformance.md) for the details, the implementation choices and the proposals for the standard, and [Development](docs/development.md#releasing) for the releases.
+The library implements the standards **Core 1.3**, **Stock 1.3**, **Algebra 1.0** and **Units 1.0**, backward compatible with **Core 1.0** - **Core 1.2** and **Stock 1.0** - **Stock 1.2**. From version `1.0.0` on it follows [Semantic Versioning](https://semver.org): changes within the `1.x` versions are backward compatible. See [Conformance](docs/conformance.md) for the details, the implementation choices and the proposals for the standard, and [Development](docs/development.md#releasing) for the releases.
 
 
 ## Related projects

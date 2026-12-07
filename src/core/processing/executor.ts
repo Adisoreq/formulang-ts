@@ -10,11 +10,13 @@ import type {
   ITokenizer,
   IValidator,
 } from "../../abstractions/processing.js";
+import { SyntaxFeature } from "../../abstractions/processing.js";
 import type { IContext, IEnvironment } from "../../abstractions/structures.js";
 import { FlObject } from "../primitives/object.js";
 import { isFailure, Value } from "../primitives/value.js";
 import { Context, type IterationContext, type TimeContext } from "../structures/context.js";
 import { ContextMemory } from "../structures/memory.js";
+import { functionsRevision } from "../structures/revision.js";
 import { Cleaner, type CleanUpPositions } from "./cleaner.js";
 import { Evaluator } from "./evaluator.js";
 import { FrameRunner } from "./frame-runner.js";
@@ -31,7 +33,7 @@ function isContext(target: IEnvironment | IContext): target is IContext {
 
 /** Parser of an environment, kept while the environment has the same functions. */
 interface CachedParser {
-  readonly functionCount: number;
+  readonly revision: number;
   readonly parser: IParser;
 }
 
@@ -253,7 +255,11 @@ export class Executor {
     }
     if (!cleanUp.successful) return fail(cleanUp.error, formula, context);
     // 4. Tokenization
-    const tokenization = this.#tokenizer.tokenize(cleanUp.result);
+    // The syntax added by extension standards depends on the environment (docs/standards/README.md)
+    const tokenization = this.#tokenizer.tokenize(cleanUp.result, {
+      unitSuffixes: environment.hasSyntax?.(SyntaxFeature.unitLiterals) === true,
+      ...(positions === undefined ? {} : { follows: (line, column) => positions.follows(line, column) }),
+    });
     if (!tokenization.successful) return fail(tokenization.error, formula, context);
     const tokens = positions === undefined ? tokenization.tokens : originalPositions(tokenization.tokens, positions);
     // 5. Parsing
@@ -269,7 +275,7 @@ export class Executor {
       metadata.metadata,
       sortWarnings(warnings),
       environment,
-      environment.functions.length,
+      functionsRevision(environment),
     );
   }
 
@@ -312,11 +318,11 @@ export class Executor {
 
   #parserFor(environment: IEnvironment): IParser {
     if (this.#parser !== undefined) return this.#parser;
-    const functionCount = environment.functions.length;
+    const revision = functionsRevision(environment);
     const cached = this.#parsers.get(environment);
-    if (cached !== undefined && cached.functionCount === functionCount) return cached.parser;
+    if (cached !== undefined && cached.revision === revision) return cached.parser;
     const parser = Parser.forEnvironment(environment);
-    this.#parsers.set(environment, { functionCount, parser });
+    this.#parsers.set(environment, { revision, parser });
     return parser;
   }
 
@@ -342,6 +348,8 @@ function originalPositions(tokens: readonly IToken[], positions: CleanUpPosition
   return tokens.map((token) => {
     if (token.line === undefined || token.column === undefined) return token;
     const position = positions.at(token.line, token.column);
-    return position === undefined ? token : new Token(token.type, token.value, position.line, position.column);
+    return position === undefined
+      ? token
+      : new Token(token.type, token.value, position.line, position.column, token.unit);
   });
 }

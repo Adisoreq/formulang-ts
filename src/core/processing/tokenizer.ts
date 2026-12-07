@@ -1,5 +1,5 @@
 import type { IError } from "../../abstractions/primitives.js";
-import type { IToken, ITokenizer } from "../../abstractions/processing.js";
+import type { IToken, ITokenizer, TokenizationOptions } from "../../abstractions/processing.js";
 import { TokenType } from "../../abstractions/processing.js";
 import { Errors } from "../errors.js";
 import { canBeginTwoCharacterOperator, isOperatorSpelling } from "../operators.js";
@@ -28,12 +28,14 @@ export class Token implements IToken {
    * @param line Line of the first character of the token, from 1 (the {@link Tokenizer} gives the line of the text it
    * tokenizes).
    * @param column Column of the first character of the token, from 1.
+   * @param unit Unit suffix of a Number token (`cm` of `250cm`, Units).
    */
   constructor(
     readonly type: TokenType,
     readonly value: string,
     readonly line?: number,
     readonly column?: number,
+    readonly unit?: string,
   ) {
     Object.freeze(this);
   }
@@ -41,7 +43,7 @@ export class Token implements IToken {
   /** `(Operator: '+')` */
   toString(): string {
     const display = this.value.replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t");
-    return `(${this.type}: '${display}')`;
+    return `(${this.type}: '${display}'${this.unit === undefined ? "" : ` '${this.unit}'`})`;
   }
 }
 
@@ -61,6 +63,8 @@ class TokenizationState {
   dotPresent = false;
   exponentPresent = false;
   hexadecimal = false;
+  /** The unit suffix of the open Number token (Units), or `undefined`. */
+  unit: string | undefined = undefined;
   // Text flags
   escapeSequence = false;
   // Position of the open token
@@ -83,12 +87,13 @@ class TokenizationState {
   }
 
   close(): void {
-    this.tokens.push(new Token(this.mode, this.current, this.line, this.column));
+    this.tokens.push(new Token(this.mode, this.current, this.line, this.column, this.unit));
     this.mode = TokenType.None;
     this.current = "";
     this.dotPresent = false;
     this.exponentPresent = false;
     this.hexadecimal = false;
+    this.unit = undefined;
     this.escapeSequence = false;
   }
 
@@ -105,6 +110,7 @@ class LineRun {
     private readonly line: string,
     private readonly lineNumber: number,
     private readonly state: TokenizationState,
+    private readonly options: TokenizationOptions,
   ) {}
 
   private get previous(): string | undefined {
@@ -207,6 +213,10 @@ class LineRun {
 
   private continueNumber(c: string): void {
     const state = this.state;
+    if (state.unit !== undefined) {
+      this.continueUnit(c);
+      return;
+    }
     if (isDigit(c) || c === "_") {
       state.append(c);
     } else if (c === ".") {
@@ -217,6 +227,8 @@ class LineRun {
       state.dotPresent = true;
     } else if (isLetter(c) && this.extendsNumber(c)) {
       state.append(c);
+    } else if (isLetter(c) && this.options.unitSuffixes === true && !state.hexadecimal) {
+      this.openUnit(c);
     } else if (
       (c === "+" || c === "-") &&
       (this.previous === "e" || this.previous === "E") &&
@@ -233,6 +245,54 @@ class LineRun {
       this.close();
       this.start(c);
     }
+  }
+
+  /**
+   * A letter that does not extend the number opens its unit suffix (Units, docs/standards/units/README.md#unit-literals,
+   * rule 1). An exponent marker without digits is the first letter of the suffix (rule 2): `5em` is `5` and `em`.
+   */
+  private openUnit(c: string): void {
+    const state = this.state;
+    const last = state.current.at(-1);
+    if (state.exponentPresent && (last === "e" || last === "E")) {
+      state.current = state.current.slice(0, -1);
+      state.exponentPresent = false;
+      state.unit = last + c;
+    } else {
+      state.unit = c;
+    }
+  }
+
+  /** A character after the start of a unit suffix (rule 3). */
+  private continueUnit(c: string): void {
+    const state = this.state;
+    const next = this.next;
+    if (isWordCharacter(c)) {
+      state.unit += c;
+    } else if (c === "/" && next !== undefined && isLetter(next) && this.joined(2)) {
+      state.unit += c;
+    } else if (c === "^" && next !== undefined && isDigit(next) && this.joined(2)) {
+      state.unit += c;
+    } else if (c === "^" && next === "-" && isDigit(this.line[this.#index + 2] ?? "") && this.joined(3)) {
+      state.unit += "^-";
+      this.#index++;
+    } else {
+      this.close();
+      this.start(c);
+    }
+  }
+
+  /**
+   * Whether the current character and the `count - 1` characters after it directly follow the characters before them
+   * in the original formula, without white space that the clean-up removed (`10m / x` is a division, conformance I38).
+   */
+  private joined(count: number): boolean {
+    const follows = this.options.follows;
+    if (follows === undefined) return true;
+    for (let i = 0; i < count; i++) {
+      if (!follows(this.lineNumber, this.#index + 1 + i)) return false;
+    }
+    return true;
   }
 
   private extendsNumber(c: string): boolean {
@@ -285,12 +345,12 @@ class LineRun {
  * in the tokenized text (the new line token: one column after the end of its line).
  */
 export class Tokenizer implements ITokenizer {
-  tokenize(expression: string): TokenizationResult {
+  tokenize(expression: string, options: TokenizationOptions = {}): TokenizationResult {
     const state = new TokenizationState();
     const lines = expression.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
     try {
       lines.forEach((line, i) => {
-        new LineRun(line, i + 1, state).execute();
+        new LineRun(line, i + 1, state, options).execute();
         if (i < lines.length - 1) state.insert(TokenType.Operator, "\n", i + 1, line.length + 1);
       });
     } catch (error) {

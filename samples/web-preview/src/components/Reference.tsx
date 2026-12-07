@@ -45,8 +45,11 @@ interface Section {
   readonly entries: readonly Entry[];
 }
 
+/** The standard of a function: `core`, `stock`, `algebra` or `units`. */
+const standardOf = (fn: IFunction): string =>
+  CORE_NAMES.has(fn.name) ? "core" : (REFERENCE[fn.name]?.standard ?? "stock");
+
 function functionEntry(fn: IFunction): Entry {
-  const core = CORE_NAMES.has(fn.name);
   const procedure = fn.functionType === FunctionType.Procedure;
   const data = REFERENCE[fn.name];
   const descriptions = [...(data?.descriptions ?? [])];
@@ -67,7 +70,7 @@ function functionEntry(fn: IFunction): Entry {
     ...(UNDOCUMENTED.has(fn.name)
       ? {}
       : {
-          link: `${STANDARD}/standards/${core ? "core" : "stock"}/${procedure ? "procedures" : "functions"}/${fn.name}.md`,
+          link: `${STANDARD}/standards/${standardOf(fn)}/${procedure ? "procedures" : "functions"}/${fn.name}.md`,
         }),
   };
 }
@@ -76,9 +79,9 @@ function functionEntry(fn: IFunction): Entry {
 function sections(): Section[] {
   const environment = referenceEnvironment;
   const functions = [...environment.functions].sort((a, b) => a.name.localeCompare(b.name));
-  const byStandard = (core: boolean, procedure: boolean): Entry[] =>
+  const byStandard = (standard: string, procedure: boolean): Entry[] =>
     functions
-      .filter((fn) => CORE_NAMES.has(fn.name) === core && (fn.functionType === FunctionType.Procedure) === procedure)
+      .filter((fn) => standardOf(fn) === standard && (fn.functionType === FunctionType.Procedure) === procedure)
       .map(functionEntry);
   const constants: Entry[] = [];
   const variables: Entry[] = [];
@@ -133,9 +136,11 @@ function sections(): Section[] {
   }));
   const [core, stock] = STANDARDS;
   return [
-    { id: "core-functions", title: `${core!.name}: functions`, entries: byStandard(true, false) },
-    { id: "core-procedures", title: `${core!.name}: procedures`, entries: byStandard(true, true) },
-    { id: "stock-functions", title: `${stock!.name}: functions`, entries: byStandard(false, false) },
+    { id: "core-functions", title: `${core!.name}: functions`, entries: byStandard("core", false) },
+    { id: "core-procedures", title: `${core!.name}: procedures`, entries: byStandard("core", true) },
+    { id: "stock-functions", title: `${stock!.name}: functions`, entries: byStandard("stock", false) },
+    { id: "algebra-functions", title: "Algebra 1.0: functions", entries: byStandard("algebra", false) },
+    { id: "units-functions", title: "Units 1.0: functions", entries: byStandard("units", false) },
     { id: "constants", title: "Environment constants", entries: constants },
     { id: "variables", title: "Environment variables", entries: variables },
     { id: "context-constants", title: "Constants of the context types", entries: contextEntries },

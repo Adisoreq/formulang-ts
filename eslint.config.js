@@ -16,14 +16,18 @@ export default tseslint.config(
     },
   },
   {
-    // Module boundaries: abstractions <- core <- stock; the facade depends on core only.
+    // Module boundaries: abstractions <- core <- stock, algebra, units (independent of each other); the facade depends
+    // on core only.
     files: ["src/abstractions/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
           patterns: [
-            { group: ["**/core/**", "**/stock/**", "**/facade/**"], message: "Abstractions depend on nothing." },
+            {
+              group: ["**/core/**", "**/stock/**", "**/algebra/**", "**/units/**", "**/facade/**"],
+              message: "Abstractions depend on nothing.",
+            },
           ],
         },
       ],
@@ -36,7 +40,10 @@ export default tseslint.config(
         "error",
         {
           patterns: [
-            { group: ["**/stock/**", "**/facade/**"], message: "Core must not depend on extensions or the facade." },
+            {
+              group: ["**/stock/**", "**/algebra/**", "**/units/**", "**/facade/**"],
+              message: "Core must not depend on extensions or the facade.",
+            },
           ],
         },
       ],
@@ -47,8 +54,31 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [{ group: ["**/stock/**"], message: "The facade must not depend on extension standards." }] },
+        {
+          patterns: [
+            {
+              group: ["**/stock/**", "**/algebra/**", "**/units/**"],
+              message: "The facade must not depend on extension standards.",
+            },
+          ],
+        },
       ],
     },
   },
+  ...["stock", "algebra", "units"].map((standard) => ({
+    files: [`src/${standard}/**/*.ts`],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["stock", "algebra", "units"].filter((s) => s !== standard).map((s) => `**/${s}/**`),
+              message: "Extension standards are independent of each other.",
+            },
+          ],
+        },
+      ],
+    },
+  })),
 );

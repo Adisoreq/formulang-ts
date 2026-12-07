@@ -19,6 +19,8 @@ import {
   serialize,
   toJs,
 } from "formulang-ts";
+import { registerAlgebra } from "formulang-ts/algebra";
+import { registerUnits } from "formulang-ts/units";
 import {
   type Candle,
   FormulaParameter,
@@ -55,7 +57,7 @@ const definitionParameters = (parameters: readonly IndicatorParameterDraft[]): F
   parameters.map((p) => new FormulaParameter(p.id, p.defaultValue));
 
 /**
- * An environment with the Core and Stock standards. Every indicator and pattern of the preview with a valid
+ * An environment with the Core, Stock, Algebra and Units standards. Every indicator and pattern of the preview with a valid
  * definition is in the formula registry, with its current formula and the default values of its parameters, so
  * `LOAD_INDICATOR("SMA")` and `LOAD_PATTERN("ENGULFING")` work in every Stock formula.
  */
@@ -65,6 +67,8 @@ export function createEnvironment(
 ): Environment {
   const environment = Environment.create();
   const registry = registerStock(environment).registry;
+  registerAlgebra(environment);
+  registerUnits(environment);
   const indicatorDrafts = indicators.map((i) => i.config);
   for (const { config, formula } of indicators) {
     if (problemsOf(config, indicatorDrafts).length === 0) {

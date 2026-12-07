@@ -5,6 +5,8 @@ export default defineConfig({
     index: "src/index.ts",
     "abstractions/index": "src/abstractions/index.ts",
     "stock/index": "src/stock/index.ts",
+    "algebra/index": "src/algebra/index.ts",
+    "units/index": "src/units/index.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

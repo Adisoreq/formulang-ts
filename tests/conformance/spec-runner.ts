@@ -23,7 +23,9 @@ import {
   Value,
   serialize,
 } from "../../src/index.js";
+import { AlgebraStandard, registerAlgebra } from "../../src/algebra/index.js";
 import type { PatternDefinition } from "../../src/stock/index.js";
+import { UnitsStandard, registerUnits } from "../../src/units/index.js";
 import {
   type Candle,
   Definition,
@@ -64,6 +66,8 @@ export const supportedStandards: ReadonlySet<string> = new Set([
   CoreStandard.identifier,
   ...StockStandard.compatibleIdentifiers,
   StockStandard.identifier,
+  AlgebraStandard.identifier,
+  UnitsStandard.identifier,
 ]);
 
 export const specDirectory = join(dirname(fileURLToPath(import.meta.url)), "spec");
@@ -114,9 +118,15 @@ export function loadCases(): ConformanceCase[] {
 
 // Running
 
-/** Executes the case and returns the problems found; an empty list means that the case passed. */
-export function runCase(testCase: ConformanceCase): string[] {
-  const environment = createEnvironment(testCase);
+/**
+ * Executes the case and returns the problems found; an empty list means that the case passed.
+ *
+ * @param extensions Standards registered in addition to the standards of the case (e.g. `algebra-1.0` for a Core
+ * case): a formula that gives a value without an extension standard gives the same value with it
+ * (docs/standards/README.md, "Overloads added by extension standards", "Syntax added by extension standards").
+ */
+export function runCase(testCase: ConformanceCase, extensions: readonly string[] = []): string[] {
+  const environment = createEnvironment(testCase, extensions);
   const [name, expected] = Object.entries(testCase.expected)[0]!;
   const problems: string[] = [];
   switch (name) {
@@ -369,15 +379,18 @@ function runModelCase(
 
 // Environment
 
-function createEnvironment(testCase: ConformanceCase): Environment {
+function createEnvironment(testCase: ConformanceCase, extensions: readonly string[]): Environment {
   const environment = Environment.create();
-  if (testCase.standards.some((s) => s.startsWith("stock-"))) {
+  const standards = [...testCase.standards, ...extensions];
+  if (standards.some((s) => s.startsWith("stock-"))) {
     const registry = registerStock(environment).registry;
     if (testCase.registry !== undefined) {
       addDefinitions(testCase.registry, "indicators", registry.indicators);
       addDefinitions(testCase.registry, "patterns", registry.patterns);
     }
   }
+  if (standards.some((s) => s.startsWith("algebra-"))) registerAlgebra(environment);
+  if (standards.some((s) => s.startsWith("units-"))) registerUnits(environment);
   // Deterministic tests: NOW is 0 unless the case gives it
   environment.setNow(0);
   const changes = testCase.environment;

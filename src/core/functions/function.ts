@@ -10,17 +10,26 @@ import { type TemplatesMatcher, templatesMatcher, validateTemplates } from "./ar
 /** Implementation of an overload. The arguments match the template of the overload. */
 export type FunctionImplementation = (args: readonly IValue[], context: IContext) => IValue;
 
+/**
+ * An additional condition of an overload, checked after the arguments match its template: an overload of an
+ * extension standard that matches only some values of a type (e.g. the `SUM` of Units matches only an Array of
+ * quantities). An overload whose condition is not met is not matched, like an overload whose template is not.
+ */
+export type OverloadGuard = (args: readonly IValue[], context: IContext) => boolean;
+
 /** One overload of a named function: an argument template and an implementation. */
 export class FunctionOverload implements IFunctionOverload {
   readonly template: readonly IArgumentTemplate[];
   readonly #implementation: FunctionImplementation;
+  readonly #guard: OverloadGuard | undefined;
 
   /** @throws {TypeError} if the template breaks the rules of argument collection templates. */
-  constructor(template: readonly IArgumentTemplate[], implementation: FunctionImplementation) {
+  constructor(template: readonly IArgumentTemplate[], implementation: FunctionImplementation, guard?: OverloadGuard) {
     const validation = validateTemplates(template);
     if (validation.isFailed()) throw new TypeError(validation.message);
     this.template = Object.freeze([...template]);
     this.#implementation = implementation;
+    this.#guard = guard;
     this.#matches = templatesMatcher(this.template);
   }
 
@@ -31,7 +40,9 @@ export class FunctionOverload implements IFunctionOverload {
   }
 
   matches(parameters: readonly IValue[], context: IContext): boolean {
-    return this.#matches(parameters, context.environment);
+    return (
+      this.#matches(parameters, context.environment) && (this.#guard === undefined || this.#guard(parameters, context))
+    );
   }
 
   toString(): string {

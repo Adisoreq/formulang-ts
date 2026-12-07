@@ -31,8 +31,15 @@ export interface EngineOptions {
   readonly functions?: Readonly<Record<string, HostFunction | IFunction>>;
   /** Environment constants, available to every formula. */
   readonly constants?: Readonly<Record<string, unknown>>;
-  /** Extension standards to register in the environment. */
+  /** Extension standards to register in the environment (their identifiers, extended types and functions). */
   readonly standards?: readonly IStandard[];
+  /**
+   * Registration functions of extension standards, called with the environment before the functions and the
+   * constants of the host application are added, e.g. `[registerAlgebra, registerUnits]` (`formulang-ts/algebra`,
+   * `formulang-ts/units`) or `[registerStock]`. Unlike {@link standards}, they also add the overloads, the
+   * constants, the checks and the syntax of the standard (e.g. the unit literals of Units).
+   */
+  readonly extensions?: readonly ((environment: Environment) => unknown)[];
   /** Environment to use instead of a new Core environment. */
   readonly environment?: Environment;
   /** Executor to use instead of the default one. */
@@ -79,6 +86,7 @@ export class Engine {
     this.environment = options.environment ?? Environment.create();
     this.executor = options.executor ?? Executor.create();
     for (const standard of options.standards ?? []) this.environment.registerStandard(standard);
+    for (const register of options.extensions ?? []) register(this.environment);
     for (const [name, fn] of Object.entries(options.functions ?? {})) this.registerFunction(name, fn);
     for (const [name, value] of Object.entries(options.constants ?? {})) {
       this.environment.setConstant(name, fromJs(value));

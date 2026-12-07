@@ -4,19 +4,22 @@
 
 ```
 formulang-ts/abstractions  ◄──  formulang-ts (core)  ◄──  formulang-ts/stock
-      (interfaces)              (Core standard,           (extension standards)
-                                 pipeline, facade)
+      (interfaces)              (Core standard,           formulang-ts/algebra
+                                 pipeline, facade)        formulang-ts/units
+                                                          (extension standards)
 ```
 
-FormuLang-TS is one npm package with three entry points (subpath exports). Each entry point is built as an ES module and as CommonJS, with shared chunks, so the classes of the core are the same objects in every entry point (`instanceof` works across them).
+FormuLang-TS is one npm package with five entry points (subpath exports). Each entry point is built as an ES module and as CommonJS, with shared chunks, so the classes of the core are the same objects in every entry point (`instanceof` works across them).
 
 | Entry point | Sources | Depends on | Responsibility |
 | :---------- | :------ | :--------- | :------------- |
 | `formulang-ts/abstractions` | `src/abstractions` | - | Contracts shared by every module (interfaces and `as const` enumerations only). A host application or an extension can depend only on them. |
 | `formulang-ts` | `src/core`, `src/facade` | abstractions | Implementation of the [Core standard](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/core/README.md) and of the execution pipeline (`src/core`), and the JavaScript facade (`src/facade`). |
 | `formulang-ts/stock` | `src/stock` | abstractions, core | Implementation of the [Stock standard](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/stock/README.md). |
+| `formulang-ts/algebra` | `src/algebra` | abstractions, core | Implementation of the [Algebra standard](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/algebra/README.md). |
+| `formulang-ts/units` | `src/units` | abstractions, core | Implementation of the [Units standard](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/units/README.md). |
 
-The direction of the dependencies is checked by ESLint (`no-restricted-imports` in [eslint.config.js](../eslint.config.js)): abstractions import nothing, the core imports neither extensions nor the facade, and the facade does not import extensions. Every extension standard gets its own `src/<name>` folder and entry point, so a host bundles only the standards it uses (the package has `"sideEffects": false`).
+The direction of the dependencies is checked by ESLint (`no-restricted-imports` in [eslint.config.js](../eslint.config.js)): abstractions import nothing, the core imports neither extensions nor the facade, the facade does not import extensions, and the extensions do not import each other. Every extension standard gets its own `src/<name>` folder and entry point, so a host bundles only the standards it uses (the package has `"sideEffects": false`).
 
 ## Folders
 
@@ -34,8 +37,23 @@ The direction of the dependencies is checked by ESLint (`no-restricted-imports` 
 | `src/core/errors.ts`, `operators.ts` | `Errors` (factory of the Core errors), the operator table |
 | `src/facade` | `evaluate`, `Engine`, conversion between FormuLang and JavaScript values |
 | `src/stock` | `Candle`, `StockStandard` and `registerStock`, the Stock context types, `FormulaRegistry`, `CANDLE`, `IS_BULLISH`, `IS_BEARISH`, `LOAD_INDICATOR` and `LOAD_PATTERN`, `StockExecutor` |
+| `src/algebra` | `AlgebraStandard` and `registerAlgebra`, vectors and matrices (`shape.ts`), the element-wise overloads, the elimination, the Algebra functions |
+| `src/units` | `UnitsStandard` and `registerUnits`, the unit catalog, `UnitSystem` and `UnitExpression` (unit expressions), `convert`, quantities, the custom units, the overloads of the Core functions, the Units functions and `QUANTITY_EQUALITY` |
 
 Names that would hide a JavaScript global get the prefix `Fl`: `FlError`, `FlObject`, `FlFunction`. Interfaces keep the `I` prefix of FormuLang.NET (`IValue`), so an interface and its implementation (`Value`) can be imported together.
+
+### Extension standards
+
+An extension standard is registered in an environment by a function of its entry point (`registerStock`, `registerAlgebra`, `registerUnits`). Besides its identifiers, types and functions (`Environment.registerStandard`), it can change the environment through hooks of the core, so the core never imports it:
+
+| Hook | Used by |
+| :--- | :------ |
+| `Environment.extendFunction` – overloads added after the overloads of a function ([Overloads added by extension standards](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/README.md#overloads-added-by-extension-standards)); the new `FlFunction` replaces the old one in this environment only | Algebra (`ADD`, `SUB`, `MUL`, `DIV`, `NEG`), Units (17 functions) |
+| `FunctionOverload` with an `OverloadGuard`, `ArgumentTemplate.oneOf` | Units (`SUM([1m, 2m])`, `COMPATIBLE`) |
+| `Environment.enableSyntax` read by the `Executor` for the `TokenizationOptions` ([Syntax added by extension standards](https://github.com/Adisoreq/FormuLang/blob/main/docs/standards/README.md#syntax-added-by-extension-standards)) | Units (unit literals) |
+| `Environment.registerEnvironmentCheck`, `registerWarningCheck`, `registerMetadataChecker` | Units (`CUSTOM_UNITS`, `QUANTITY_EQUALITY`), Stock (the `stock` key) |
+
+`Environment.functionsRevision` changes with every registered or extended function; prepared formulas, the parsers of the executor and the compiled sequences of the evaluator are prepared again when it changes.
 
 ## Execution pipeline
 
@@ -83,7 +101,7 @@ The key of a node is its canonical form, used as the key of the primitive map. T
 
 `Evaluator` traverses the parsing queue of every sequence bottom-up (highest level first). It works only with the interfaces of the abstractions (`IParsingResult`, `IExpressionNode`), so it can evaluate the result of any `IParser`. The values are kept per node of the current queue. A call is resolved by name in the environment (`IEnvironment.getFunction`); the first argument of `SET`, `INIT` and `COND_SET` (`IProcedure.takesVariable`) is passed as a `VariableReference` instead of being read.
 
-Every sequence is compiled once for every environment into JavaScript closures, so a formula executed for every candle or element is not interpreted again. A sequence with only side-effect-free functions (apart from an assignment at its root) and without writes to the memory, or with one write and no `IF`, `AND` or `OR`, becomes a tree of closures: every node computes its children and then itself, and the branch of an `IF` with a Boolean condition that is not selected is skipped. The order of these nodes cannot change a result. Any other sequence follows the parsing queue with the values in an array, and tracks the writes to the memory of every call. The functions defined when the sequence is compiled are resolved once (a function cannot be redefined); the others are looked up in every call. `tests/unit/evaluator-differential.test.ts` compares the results, the memory and the order of side effects with the tree interpreter of 1.3.0 (`tests/support/tree-evaluator.ts`), and `npm run bench` measures formulas executed for every candle.
+Every sequence is compiled once for every environment into JavaScript closures, so a formula executed for every candle or element is not interpreted again. A sequence with only side-effect-free functions (apart from an assignment at its root) and without writes to the memory, or with one write and no `IF`, `AND` or `OR`, becomes a tree of closures: every node computes its children and then itself, and the branch of an `IF` with a Boolean condition that is not selected is skipped. The order of these nodes cannot change a result. Any other sequence follows the parsing queue with the values in an array, and tracks the writes to the memory of every call. The functions defined when the sequence is compiled are resolved once (a function cannot be redefined; an extension standard that adds overloads changes `functionsRevision`, so the sequence is compiled again); the others are looked up in every call. `tests/unit/evaluator-differential.test.ts` compares the results, the memory and the order of side effects with the tree interpreter of 1.3.0 (`tests/support/tree-evaluator.ts`), and `npm run bench` measures formulas executed for every candle.
 
 A lambda expression evaluates to a `Lambda` delegate that captures the scope it was created in, so its body can read context variables and the parameters of enclosing lambdas. Functions receive the `IContext` of the execution, because the environment variables a formula changes (e.g. `@array_indexing = 1`) exist only in the context.
 

@@ -1,5 +1,5 @@
 /**
- * The Stock extension standard (Stock 1.2): the type `Stock.Candle`, the candle, registry, timeframe, series and
+ * The Stock extension standard (Stock 1.3): the type `Stock.Candle`, the candle, registry, timeframe, series and
  * strategy functions, the formula registry, and the Stock, Indicator, Pattern and Strategy context types.
  *
  * ```ts

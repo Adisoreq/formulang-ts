@@ -9,9 +9,23 @@
 
 All notable changes of **FormuLang-TS**. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the library uses [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-07
+
+**Supported standards:** `core-1.3`, `stock-1.3`, and the new extension standards `algebra-1.0` and `units-1.0` ([`Adisoreq/FormuLang@f20abbd`](https://github.com/Adisoreq/FormuLang/tree/f20abbd)). FormuLang.NET implements neither of them yet, so the choices that the standards leave open are listed in [Conformance](docs/conformance.md#implementation-choices) (I38 - I46) to be agreed with it. A formula whose result is a value without Algebra and Units gives the same value with them.
 
 Faster execution of formulas run for every candle or element; the results, the errors, the memory and the order of side effects are the same as in `1.3.0`. Values and their arrays are not frozen by default (see `Value.freezeValues`).
+
+### Added — Algebra and Units
+- `formulang-ts/algebra`: the Algebra standard (`registerAlgebra`, `AlgebraStandard`): the element-wise arithmetic of Arrays with `+`, `-`, `*`, `/` and the unary `-` (`[1, 2] * [3, 4]` is `[3, 8]`), and `ZEROS`, `IDENTITY`, `SHAPE`, `ISVEC`, `ISMAT`, `COLUMN`, `DOT`, `CROSS`, `NORM`, `NORMALIZE`, `MATMUL`, `TRANSPOSE`, `TRACE`, `DET`, `INVERSE`, `SOLVE` (the elimination of the standard step by step: `eliminate`, `backSubstitute`).
+- `formulang-ts/units`: the Units standard (`registerUnits`, `UnitsStandard`): the type `Units.Quantity`, unit literals (`250cm`, `100km/h`, `9.81m/s^2`), dimensions carried through `*`, `/` and `^` (`100km / 2h` is `50km/h`), the conversion of the standard, temperatures, the overloads of `ADD`, `SUB`, `MUL`, `DIV`, `NEG`, `ABS`, `ROUND`, `POW`, `SQRT`, `LES`, `LEQ`, `GRE`, `GEQ`, `MIN`, `MAX`, `SUM`, `AVG`, the functions `QTY`, `CONVERT`, `ISQTY`, `COMPATIBLE`, `EQUIV`, the custom units of the host application (`CUSTOM_UNITS`, with its environment check) and the warning `QUANTITY_EQUALITY`. The catalog, the prefixes, `UnitSystem`, `UnitExpression` and `convert` are exported.
+- Overloads added by extension standards: `Environment.extendFunction(name, overloads)` adds overloads to a function of one environment, checked after the overloads it has. `Environment.functionsRevision` (optional `IEnvironment.functionsRevision`) changes with every added or extended function, so prepared formulas, parsers and compiled sequences are prepared again.
+- Syntax added by extension standards: `Environment.enableSyntax` / `hasSyntax` (`SyntaxFeature.unitLiterals`), `TokenizationOptions` (`unitSuffixes`, `follows`) as the second argument of `ITokenizer.tokenize`, `IToken.unit`, `ICallExpression.literal` (the literal a call was written as), `CleanUpPositions.follows`.
+- Extension hooks: `Environment.registerEnvironmentCheck` (`EnvironmentCheck`), `Environment.registerWarningCheck` (`WarningCheck`); `FunctionOverload` with an `OverloadGuard` (an overload that matches only some values of its types); `ArgumentTemplate.oneOf` and `IArgumentTemplate.alternatives` (several base types, e.g. `<Units.Quantity | Number | Text | Null>`).
+- `EngineOptions.extensions`: registration functions of extension standards, e.g. `createEngine({ extensions: [registerAlgebra, registerUnits] })`.
+- The conformance tests are synced with `Adisoreq/FormuLang@f20abbd` (`algebra/algebra.json`, `units/units.json`); the Core and Stock cases also run with Algebra and Units (`tests/conformance/extensions.test.ts`). Known deviation D5: `units.arithmetic.010` expects `30cm * 2m` to be `60cm^2`, the algorithm gives `6000cm^2`.
+
+### Changed — Algebra and Units
+- A syntax error of a formula with a number directly followed by a letter (`250cm` without Units) has the message of `core-1.3` that names `units-1.0`; the code is still `SYNTAX_ERROR` (I40).
 
 ### Changed
 - Values and the arrays of Array values are no longer frozen by default: V8 creates frozen values more slowly and runs every operation on a frozen array several times slower (e.g. `RANGE`, `AVG` and `MAP`). Their properties are still `readonly` and their arrays `readonly IValue[]`, and no function changes them. `Value.freezeValues = true` freezes them again, e.g. in the tests of a host application. Errors, types and argument templates are still frozen.

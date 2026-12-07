@@ -25,6 +25,8 @@ import {
   registerStock,
   type Candle,
 } from "../../src/stock/index.js";
+import { registerAlgebra } from "../../src/algebra/index.js";
+import { registerUnits } from "../../src/units/index.js";
 import { TreeEvaluator } from "../support/tree-evaluator.js";
 
 const FORMULAS = fileURLToPath(new URL("../../samples/web-preview/data/formulas/", import.meta.url));
@@ -74,11 +76,16 @@ function parameters(): IObject {
   return FlObject.from(Object.entries(PARAMETERS).map(([key, value]) => [key, Value.number(value)] as const));
 }
 
-/** An environment like the one of the web preview, with a host function that records its calls. */
+/**
+ * An environment like the one of the web preview (with Algebra and Units), with a host function that records its
+ * calls.
+ */
 function environment(calls: string[]): Environment {
   const environment = Environment.create();
   environment.setNow(1_764_547_200_000);
   const registry = registerStock(environment).registry;
+  registerAlgebra(environment);
+  registerUnits(environment);
   const defaults = { period: 14, short_period: 12, long_period: 26, signal_period: 9, deviations: 2 };
   registry.indicators.add("SMA", read("indicator/sma.fl"), defaults);
   registry.indicators.add("EMA", read("indicator/ema.fl"), defaults);
@@ -87,7 +94,7 @@ function environment(calls: string[]): Environment {
   registry.indicators.add("BOLLINGER", read("indicator/bollinger.fl"), defaults);
   registry.patterns.add("ENGULFING", read("pattern/bullish-engulfing.fl"), {});
   environment.registerFunction(
-    hostFunction("TRACE", (...args: unknown[]) => {
+    hostFunction("RECORD", (...args: unknown[]) => {
       calls.push(args.map((a) => JSON.stringify(a)).join(","));
       return args[0] ?? null;
     }),
@@ -106,7 +113,7 @@ function memory(context: IterationContext): string {
     .join(";");
 }
 
-/** Everything a formula gives in every context type with an evaluator: results, memory and the calls of TRACE. */
+/** Everything a formula gives in every context type with an evaluator: results, memory and the calls of RECORD. */
 function trace(formula: string, evaluator: IEvaluator): string[] {
   const calls: string[] = [];
   const env = environment(calls);
@@ -131,7 +138,7 @@ function trace(formula: string, evaluator: IEvaluator): string[] {
   const time = TimeContext.create(env);
   const frames = Array.from({ length: 10 }, (_, i) => ({ timeSeconds: i / 4, deltaSeconds: 0.25, now: 1000 * i }));
   out.push(...executor.executeFrames(formula, time, frames, false).results.map((r) => "time: " + show(r.value)));
-  out.push(...calls.map((call) => "TRACE " + call));
+  out.push(...calls.map((call) => "RECORD " + call));
   return out;
 }
 
@@ -174,10 +181,10 @@ describe("Compiled evaluator", { timeout: TIMEOUT }, () => {
   describe("keeps the order of evaluation and the writes to the memory", () => {
     const cases = [
       // Side effects in the order of the parsing queue, also in the branches of IF
-      "TRACE(1) + TRACE(2, TRACE(3)) * TRACE(4)",
-      'IF(I > 3, TRACE("then", I), TRACE("else", I))',
-      '$x = IF(TRACE(I) > 2, 1, 2)\n$x + TRACE("x", $x)',
-      "IF(1, TRACE(1), TRACE(2))",
+      "RECORD(1) + RECORD(2, RECORD(3)) * RECORD(4)",
+      'IF(I > 3, RECORD("then", I), RECORD("else", I))',
+      '$x = IF(RECORD(I) > 2, 1, 2)\n$x + RECORD("x", $x)',
+      "IF(1, RECORD(1), RECORD(2))",
       // Writes on the selected path only
       'IF(I > 2, STORE("a", I), STORE("b", I))\nRECALL("a", 0) + RECALL("b", 0)',
       'AND(I > 3, STORE("c", I))\nOR(I > 3, STORE("d", I))\n[RECALL("c"), RECALL("d")]',
@@ -202,6 +209,13 @@ describe("Compiled evaluator", { timeout: TIMEOUT }, () => {
       "UNKNOWN_FUNCTION(1)",
       "$missing + 1",
       "@suppress_errors = true\n1 / 0\n2",
+      // Algebra and Units: added overloads and unit literals
+      "[I, 1] * 2 + [1, null]",
+      "NORM([I, 3]) + DOT([1, 2], [I, I])",
+      'IF(I > 2, 1m + 50cm, CONVERT(2km, "m"))',
+      'STORE("d", RECALL("d", 0m) + 1m)\nRECALL("d", 0m) > 3m',
+      "$q = I * 1m\n$q == 2m",
+      "SUM(MAP(SEQ(3), (x) => x * 1kg))",
     ];
     for (const formula of cases) it(JSON.stringify(formula), () => expectSame(formula));
   });

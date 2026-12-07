@@ -53,6 +53,16 @@ export interface IEnvironment extends IObject {
   readonly functions: readonly IFunction[];
   /** A named function or procedure, or `undefined` if no supported standard defines it. */
   getFunction(name: string): IFunction | undefined;
+  /**
+   * A number that changes every time a function is added or replaced (e.g. by the overloads of an extension standard),
+   * so prepared formulas and compiled sequences are prepared again. Without it the number of {@link functions} is used.
+   */
+  readonly functionsRevision?: number;
+  /**
+   * Whether the tokenization reads a syntax added by an extension standard (docs/standards/README.md, "Syntax added by
+   * extension standards"), e.g. `"unitLiterals"` of Units. `false` if not given.
+   */
+  hasSyntax?(feature: string): boolean;
 }
 
 /** Data of a formula execution. The context itself stores the context (`$`) variables and the context constants. */

@@ -14,6 +14,9 @@ const knownDeviations: Readonly<Record<string, string>> = {
   "stock.context.005":
     "the result of the strategy is { }, an Object without signal: an OPERATION_ERROR of the iteration " +
     "(docs/standards/stock/README.md, Strategy Context; the same rule as stock.strategy.002)",
+  "units.arithmetic.010":
+    "30cm * 2m expects 60cm^2, but the algorithm of MUL converts 2m to the matching factor cm (200cm), so the result " +
+    "is 6000cm^2 (0.6 m^2, the same area as 2m * 30cm) (docs/standards/units/README.md#multiplication-and-division)",
 };
 
 const cases = loadCases();
@@ -23,6 +26,8 @@ describe("Conformance tests of the standard", () => {
     expect(existsSync(join(specDirectory, "REVISION"))).toBe(true);
     expect(cases.some((c) => c.file.startsWith("core/"))).toBe(true);
     expect(cases.some((c) => c.file.startsWith("stock/"))).toBe(true);
+    expect(cases.some((c) => c.file.startsWith("algebra/"))).toBe(true);
+    expect(cases.some((c) => c.file.startsWith("units/"))).toBe(true);
   });
 
   it.each(cases.map((c) => [c.id, c] as const))("%s", (id, testCase) => {

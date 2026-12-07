@@ -19,6 +19,7 @@ import { Value, isFailure } from "../primitives/value.js";
 import { VariableReference } from "../primitives/variable-reference.js";
 import { suppressErrors } from "../structures/context-variables.js";
 import { ContextMemory } from "../structures/memory.js";
+import { functionsRevision } from "../structures/revision.js";
 import { EvaluationResult } from "./results.js";
 
 /**
@@ -86,16 +87,29 @@ export class Evaluator implements IEvaluator {
 
 const compiledSequences = new WeakMap<
   ISequence,
-  { readonly environment: IEnvironment; readonly formulaSequence: boolean; readonly run: SequenceRun }
+  {
+    readonly environment: IEnvironment;
+    readonly revision: number;
+    readonly formulaSequence: boolean;
+    readonly run: SequenceRun;
+  }
 >();
 
+// The functions are resolved when a sequence is compiled, so it is compiled again when the functions of the
+// environment change (e.g. an extension standard adds overloads)
 function compiled(sequence: ISequence, environment: IEnvironment, formulaSequence: boolean): SequenceRun {
   const known = compiledSequences.get(sequence);
-  if (known !== undefined && known.environment === environment && known.formulaSequence === formulaSequence) {
+  const revision = functionsRevision(environment);
+  if (
+    known !== undefined &&
+    known.environment === environment &&
+    known.revision === revision &&
+    known.formulaSequence === formulaSequence
+  ) {
     return known.run;
   }
   const run = compileSequence(sequence, environment, formulaSequence);
-  compiledSequences.set(sequence, { environment, formulaSequence, run });
+  compiledSequences.set(sequence, { environment, revision, formulaSequence, run });
   return run;
 }
 

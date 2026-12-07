@@ -4,6 +4,7 @@ import { ExpressionKind, TokenType, WarningCode } from "../../abstractions/proce
 import type { IContext, IEnvironment } from "../../abstractions/structures.js";
 import { FlFunction, isProcedure } from "../functions/function.js";
 import { TypeNames } from "../primitives/types.js";
+import type { WarningCheck } from "../structures/environment.js";
 import type { SourcePosition } from "./cleaner.js";
 import { ParsingResult } from "./results.js";
 
@@ -54,10 +55,15 @@ export function sequenceWarnings(parsing: IParsingResult, environment: IEnvironm
   const warnings: IWarning[] = [];
   const starts = parsing instanceof ParsingResult ? parsing.starts : undefined;
   const sequences = parsing.sequences;
+  // The warnings of the extension standards (Environment.registerWarningCheck)
+  const checks = (environment as { readonly warningChecks?: readonly WarningCheck[] }).warningChecks ?? [];
   sequences.forEach((sequence, i) => {
     const start = starts?.[i];
     const line = start?.line ?? 0;
     const column = start?.first.column ?? 0;
+    for (const check of checks) {
+      check(sequence.root, (code, message) => warnings.push(new Warning(code, message, line, column)), environment);
+    }
     if (i < sequences.length - 1 && !hasEffect(sequence.root, environment)) {
       warnings.push(
         new Warning(WarningCode.UnusedValue, `The value of the sequence at line ${line} is not used.`, line, column),

@@ -19,6 +19,7 @@ const NO_ERRORS: readonly IError[] = Object.freeze([]);
 import { Errors } from "../errors.js";
 import { TypeNames } from "../primitives/types.js";
 import { SerializationOptions, serialize } from "../serialization/serializer.js";
+import { functionsRevision } from "../structures/revision.js";
 
 /** Base of the stage results: `successful` is derived from `error`. */
 abstract class OperationResult {
@@ -131,8 +132,8 @@ export class PreparedFormula implements IPreparedFormula {
     warnings: readonly IWarning[],
     /** @internal Environment the formula was prepared for. */
     readonly environment: IEnvironment,
-    /** @internal Number of the functions of the environment when the formula was prepared. */
-    readonly functionCount: number,
+    /** @internal The revision of the functions of the environment when the formula was prepared. */
+    readonly functionsRevision: number,
   ) {
     this.warnings = Object.freeze([...warnings]);
   }
@@ -155,7 +156,7 @@ export class PreparedFormula implements IPreparedFormula {
 
   /** Whether the formula can be evaluated in an environment without being prepared again. */
   isPreparedFor(environment: IEnvironment): boolean {
-    return environment === this.environment && environment.functions.length === this.functionCount;
+    return environment === this.environment && functionsRevision(environment) === this.functionsRevision;
   }
 }
 
